@@ -2,63 +2,164 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/maxlambrecht/spiffe-conformance/schema/vectors.schema.json",
   "title": "SPIFFE conformance vector manifest, format_version 1",
+  "description": "A group of test vectors for one SPIFFE specification document. Each case names an operation, an input and the expected outcome, and quotes the clauses of a pinned specification commit that the outcome rests on.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "format_version", "group", "spec", "operations", "error_categories", "cases"],
   "properties": {
-    "format": { "const": "spiffe-conformance-vectors" },
-    "format_version": { "const": 1 },
-    "group": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+    "format": {
+      "description": "Identifies the file as a vector manifest.",
+      "const": "spiffe-conformance-vectors"
+    },
+    "format_version": {
+      "description": "The version of the manifest format this file follows. Check it before reading the rest of the file.",
+      "const": 1
+    },
+    "group": {
+      "description": "The requirement group the cases cover. It equals the manifest's file name without `.json`.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "not": { "pattern": "[\\r\\n]" }
+    },
     "spec": {
+      "description": "The specification document every quoted clause comes from, pinned to one commit.",
       "type": "object",
       "additionalProperties": false,
       "required": ["repository", "commit", "document", "document_blob"],
       "properties": {
-        "repository": { "const": "https://github.com/spiffe/spiffe" },
-        "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-        "document": { "type": "string", "pattern": "^standards/[A-Za-z0-9_.-]+$" },
-        "document_blob": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+        "repository": {
+          "description": "The specification repository.",
+          "const": "https://github.com/spiffe/spiffe"
+        },
+        "commit": {
+          "description": "The commit of `repository` the clauses are quoted from.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "not": { "pattern": "[\\r\\n]" }
+        },
+        "document": {
+          "description": "The path of the specification document in `repository`.",
+          "type": "string",
+          "pattern": "^standards/[A-Za-z0-9_.-]+$",
+          "not": { "pattern": "[\\r\\n]" }
+        },
+        "document_blob": {
+          "description": "The git blob ID of `document` at `commit`. Use it to check a copy of the document without the repository history.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$",
+          "not": { "pattern": "[\\r\\n]" }
+        }
       }
     },
     "operations": {
+      "description": "The operations the cases use, each mapped to a description of its input and of `value` on accept. Each one is used by at least one case and has a contract in this schema: a rule in `$defs/case` that applies when `operation` has that name.",
       "type": "object",
       "minProperties": 1,
       "additionalProperties": { "type": "string" }
     },
     "error_categories": {
+      "description": "Names for the rules a rejected input can break, each mapped to the clause that states the rule. Each one is used by at least one case. Categories are informative: the specifications define no error kinds, so don't require an implementation's errors to match them.",
       "type": "object",
       "additionalProperties": { "$ref": "#/$defs/clause" }
     },
-    "cases": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/case" } }
+    "cases": {
+      "description": "The test vectors.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/case" }
+    }
   },
   "$defs": {
     "clause": {
+      "description": "A verbatim quote from the pinned document and the section that states it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["section", "text"],
       "properties": {
-        "section": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)*$" },
-        "text": { "type": "string", "minLength": 10 }
+        "section": {
+          "description": "The number of the section that states the clause, such as `2.1`. The text is in that section's own text, not in one of its subsections.",
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)*$",
+          "not": { "pattern": "[\\r\\n]" }
+        },
+        "text": {
+          "description": "The quoted text, verbatim up to whitespace.",
+          "type": "string",
+          "minLength": 10,
+          "pattern": "\\S"
+        }
       }
     },
     "case": {
+      "description": "One test vector: run `operation` on `input` and compare the outcome with `expected`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "operation", "input", "expected", "basis", "clauses", "rule"],
       "properties": {
-        "id": { "type": "string", "pattern": "^V-[A-Z]+-[0-9]{3}$" },
-        "operation": { "type": "string" },
-        "input": { "type": ["string", "object"] },
-        "input_bytes": { "type": "integer", "minimum": 0 },
-        "expected": { "enum": ["accept", "reject", null] },
-        "value": { "type": "object", "additionalProperties": { "type": "string" } },
-        "error_category": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-        "basis": { "enum": ["mandatory", "recommended", "optional"] },
-        "clauses": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/clause" } },
-        "rule": { "type": "string", "minLength": 1 },
-        "note": { "type": "string" },
-        "ambiguity": { "type": "string", "minLength": 1 },
-        "retired": { "type": "string", "minLength": 1 }
+        "id": {
+          "description": "The case's identifier, unique across all manifests. It stays with the case, and isn't reused after the case is retired.",
+          "type": "string",
+          "pattern": "^V-[A-Z]+-[0-9]{3}$",
+          "not": { "pattern": "[\\r\\n]" }
+        },
+        "operation": {
+          "description": "The operation to run, one of the keys of `operations`. Its contract below fixes the type of `input` and the shape of `value`.",
+          "type": "string"
+        },
+        "input": {
+          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`.",
+          "type": ["string", "object"]
+        },
+        "input_bytes": {
+          "description": "The length of `input` in UTF-8 bytes, given where the length is what the case tests.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "expected": {
+          "description": "The expected outcome: `accept` or `reject` for a scored case, or `null` when the specification text doesn't settle it. A `null` case is unscored, and `ambiguity` says why.",
+          "enum": ["accept", "reject", null]
+        },
+        "value": {
+          "description": "What the operation returns on accept, as its entry in `operations` describes. Present only when `expected` is `accept`.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "error_category": {
+          "description": "The rules the input breaks, as keys of `error_categories`. Present only when `expected` is `reject`, and informative.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string" }
+        },
+        "basis": {
+          "description": "The requirement level of the clauses the expected outcome rests on.",
+          "enum": ["mandatory", "recommended", "optional"]
+        },
+        "clauses": {
+          "description": "The clauses of the pinned document the expected outcome rests on.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/clause" }
+        },
+        "rule": {
+          "description": "A short summary of what the case tests.",
+          "type": "string",
+          "minLength": 1
+        },
+        "note": {
+          "description": "Context that helps when running or reading the case. It doesn't change the expected outcome.",
+          "type": "string"
+        },
+        "ambiguity": {
+          "description": "Why the specification text doesn't settle the outcome. Present only when `expected` is `null`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "retired": {
+          "description": "Why the case was withdrawn. A retired case stays in the manifest so its ID isn't reused; don't run it.",
+          "type": "string",
+          "minLength": 1
+        }
       },
       "allOf": [
         {
@@ -72,6 +173,39 @@
         {
           "if": { "properties": { "expected": { "const": null } } },
           "then": { "required": ["ambiguity"], "not": { "anyOf": [{ "required": ["value"] }, { "required": ["error_category"] }] } }
+        },
+        {
+          "description": "Contract of `parse_id`: the input is a string, and `value` has exactly `trust_domain` and `path`. `path` is empty when the ID has no path.",
+          "if": { "required": ["operation"], "properties": { "operation": { "const": "parse_id" } } },
+          "then": {
+            "properties": {
+              "input": { "type": "string" },
+              "value": {
+                "required": ["trust_domain", "path"],
+                "additionalProperties": false,
+                "properties": {
+                  "trust_domain": { "type": "string" },
+                  "path": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "description": "Contract of `parse_trust_domain`: the input is a string, and `value` has exactly `trust_domain`.",
+          "if": { "required": ["operation"], "properties": { "operation": { "const": "parse_trust_domain" } } },
+          "then": {
+            "properties": {
+              "input": { "type": "string" },
+              "value": {
+                "required": ["trust_domain"],
+                "additionalProperties": false,
+                "properties": {
+                  "trust_domain": { "type": "string" }
+                }
+              }
+            }
+          }
         }
       ]
     }
