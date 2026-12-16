@@ -1,0 +1,22 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Fetch the SPIFFE specification history
+        run: git clone --filter=blob:none --quiet https://github.com/spiffe/spiffe "$RUNNER_TEMP/spiffe"
+      - name: Install the checker's one dependency
+        run: python3 -m pip install --quiet "jsonschema==4.26.0"
+      - name: Check manifests
+        run: python3 tools/check.py --spiffe-repo "$RUNNER_TEMP/spiffe"
