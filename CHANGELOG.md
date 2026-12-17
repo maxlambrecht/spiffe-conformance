@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.1
+
+- `spiffe-id`: The operation descriptions and case prose are rewritten. No case's input, expected outcome, `value`, `basis` or clauses changed. `parse_trust_domain` no longer makes the §2.3 255-byte maximum an acceptance condition; no case tests a longer name, and whether one must be rejected isn't settled.
+- Add a [guide for running the vectors](docs/integration.md): how an adapter classifies cases, records known failures and fails CI. It replaces the v0.1.0 README's guidance, whose `sha256sum -c --ignore-missing` check passes on macOS when the manifest is missing.
+- Known-failure entries now record the failure outcome (`accepted`, `rejected`, `wrong value` or `error`). Migration: run your adapter once against v0.1.1 and record what each listed case does.
+- Confirmed errors in expected outcomes are tracked as issues labeled `erratum`; `ERRATA.md` is removed.
+
 ## v0.1.0
 
-- `spiffe-id`: 58 cases, V-SID-001 to V-SID-110 (54 scored, 4 unscored where the text is ambiguous). Operations `parse_id` and `parse_trust_domain`. SPIFFE-ID pinned to spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Manifest SHA-256 `052e849f5e7457e294eb86d2ac3ca47b795f9f7faa47914f1b8dbb6168ab1d6b`.
+- `spiffe-id`: 58 cases, V-SID-001 to V-SID-110, for the operations `parse_id` and `parse_trust_domain`. 54 are scored, and 4 are unscored because the text is ambiguous. The clauses quote SPIFFE-ID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Manifest SHA-256 `052e849f5e7457e294eb86d2ac3ca47b795f9f7faa47914f1b8dbb6168ab1d6b`.

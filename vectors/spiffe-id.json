@@ -9,8 +9,8 @@
     "document_blob": "f83e554d011a9fdebf451c5bfaa6275fb9ed4e19"
   },
   "operations": {
-    "parse_id": "Input: a string. Accept if it is a valid SPIFFE ID. value: the trust domain name and the path ('' when there is none).",
-    "parse_trust_domain": "Input: a string. Accept if the whole input is a valid trust domain name: an authority meeting the \u00a72.1 restrictions and the \u00a72.3 length. value: the trust domain name. This checks the trust domain rules on their own; the specification does not require a standalone trust domain API."
+    "parse_id": "Input: a string. Accept if it is a valid SPIFFE ID (\u00a72 to \u00a72.4). The scheme, authority, path, query and fragment components are delimited as in RFC 3986 \u00a73, which \u00a72 incorporates. No case is longer than 2048 bytes, the length \u00a72.3 requires implementations to support; the text doesn't settle whether a longer ID must be rejected. In accept cases, value: trust_domain is the authority component and path is the path component, with its leading '/', or '' when the ID has no path, both exactly as they appear in the input. value doesn't cover the scheme. A case whose outcome or returned form the text doesn't settle is unscored, and its ambiguity says why; this description doesn't decide it.",
+    "parse_trust_domain": "Input: a string. Accept if the whole input is a valid trust domain name (\u00a72.1, \u00a72.3): the authority component of a SPIFFE ID on its own, with its userinfo, host and port split as in RFC 3986 \u00a73.2. \u00a72.3 states a 255-byte maximum for a trust domain name; the text doesn't settle whether a longer name must be rejected, and no case tests one. In accept cases, value: trust_domain is the input exactly as given. A case whose outcome or returned form the text doesn't settle is unscored, and its ambiguity says why; this description doesn't decide it. The specification defines no standalone trust domain operation; this one tests the trust domain name rules on their own."
   },
   "error_categories": {
     "scheme": {
@@ -83,7 +83,7 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "valid SPIFFE ID within 2048 bytes is supported"
+      "rule": "valid ID within the 2048 bytes implementations must support"
     },
     {
       "id": "V-SID-002",
@@ -105,8 +105,8 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "path is optional",
-      "note": "String parsing only. Whether a root ID is acceptable in a particular SVID role is decided by the SVID documents."
+      "rule": "valid ID without a path",
+      "note": "This tests string parsing only. Whether an ID without a path is acceptable in a particular SVID role is for the SVID specifications to decide."
     },
     {
       "id": "V-SID-003",
@@ -128,7 +128,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "example from the specification"
+      "rule": "example ID from \u00a72.2"
     },
     {
       "id": "V-SID-004",
@@ -150,7 +150,7 @@
           "text": "The path is case-sensitive."
         }
       ],
-      "rule": "every path character class is allowed; path case is preserved"
+      "rule": "every path character class; the path's case is preserved"
     },
     {
       "id": "V-SID-005",
@@ -172,7 +172,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "only segments exactly '.' or '..' are dot segments"
+      "rule": "segments containing dots that aren't exactly '.' or '..'"
     },
     {
       "id": "V-SID-006",
@@ -190,7 +190,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "every trust domain character class is allowed"
+      "rule": "every trust domain character class"
     },
     {
       "id": "V-SID-007",
@@ -212,7 +212,7 @@
           "text": "Implementations MUST NOT process trust domain names differently whether or not they are valid IP addresses and/or valid DNS names."
         }
       ],
-      "rule": "IPv4 dotted-quad trust domain is not excluded"
+      "rule": "IPv4 address in dotted-quad notation as the trust domain"
     },
     {
       "id": "V-SID-008",
@@ -230,7 +230,7 @@
           "text": "Implementations MUST NOT process trust domain names differently whether or not they are valid IP addresses and/or valid DNS names."
         }
       ],
-      "rule": "MUST NOT process names differently whether or not they are valid IP addresses"
+      "rule": "trust domain shaped like an IPv4 address but not one"
     },
     {
       "id": "V-SID-009",
@@ -252,7 +252,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "MUST NOT process names differently whether or not they are valid DNS names"
+      "rule": "trust domain that isn't a valid DNS name"
     },
     {
       "id": "V-SID-010",
@@ -271,7 +271,7 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "2047 bytes, below the support boundary"
+      "rule": "2047-byte ID"
     },
     {
       "id": "V-SID-011",
@@ -290,7 +290,7 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "exactly 2048 bytes, one long segment"
+      "rule": "2048-byte ID with one long path segment"
     },
     {
       "id": "V-SID-012",
@@ -309,7 +309,7 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "exactly 2048 bytes, many segments"
+      "rule": "2048-byte ID with many path segments"
     },
     {
       "id": "V-SID-013",
@@ -332,8 +332,8 @@
           "text": "therefore a maximum length of a trust domain name is 255 bytes"
         }
       ],
-      "rule": "exactly 2048 bytes with a 255-byte trust domain",
-      "note": "\u00a72.3 derives a 255-byte trust domain maximum, so 255 bytes is within the supported range."
+      "rule": "2048-byte ID with a 255-byte trust domain",
+      "note": "\u00a72.3 states a 255-byte maximum for a trust domain name, and implementations must support IDs up to 2048 bytes. This ID has a 255-byte trust domain and is 2048 bytes long. Whether a longer trust domain name must be rejected isn't settled, and no case tests one."
     },
     {
       "id": "V-SID-020",
@@ -355,7 +355,7 @@
           "text": "include a non-zero trust domain name"
         }
       ],
-      "rule": "non-empty ID"
+      "rule": "empty input"
     },
     {
       "id": "V-SID-021",
@@ -372,7 +372,7 @@
           "text": "Valid SPIFFE IDs MUST have the scheme set to `spiffe`"
         }
       ],
-      "rule": "scheme MUST be spiffe"
+      "rule": "scheme other than spiffe"
     },
     {
       "id": "V-SID-022",
@@ -389,8 +389,8 @@
           "text": "include a non-zero trust domain name"
         }
       ],
-      "rule": "non-zero trust domain name required",
-      "note": "Under RFC 3986 this URI has scheme 'spiffe', no authority and the path '/example.org/x'."
+      "rule": "spiffe scheme without an authority",
+      "note": "Under RFC 3986 \u00a73, this URI has the scheme 'spiffe', no authority and the path '/example.org/x'."
     },
     {
       "id": "V-SID-023",
@@ -408,7 +408,7 @@
           "text": "Valid SPIFFE IDs MUST have the scheme set to `spiffe`"
         }
       ],
-      "rule": "scheme MUST be spiffe"
+      "rule": "no scheme and no authority"
     },
     {
       "id": "V-SID-024",
@@ -429,8 +429,8 @@
           "text": "Valid SPIFFE IDs MUST have the scheme set to `spiffe`"
         }
       ],
-      "rule": "leading whitespace is not part of an RFC 3986 URI",
-      "note": "Leading whitespace is not part of an RFC 3986 URI, so no valid scheme can be read."
+      "rule": "leading space",
+      "note": "RFC 3986 allows no space anywhere in a URI, and a scheme starts with a letter (RFC 3986 \u00a73.1), so the input has no valid scheme."
     },
     {
       "id": "V-SID-025",
@@ -447,8 +447,8 @@
           "text": "Valid SPIFFE IDs MUST have the scheme set to `spiffe`"
         }
       ],
-      "rule": "scheme MUST be spiffe; U+017F is not ASCII",
-      "note": "U+017F is not ASCII; RFC 3986 \u00a73.1 schemes are ASCII, so this is invalid under any reading of \u00a72.4."
+      "rule": "non-ASCII letter in the scheme that uppercases to 'S' (U+017F)",
+      "note": "U+017F uppercases to 'S' but isn't ASCII. RFC 3986 \u00a73.1 schemes are ASCII, so the input is invalid under any reading of \u00a72.4."
     },
     {
       "id": "V-SID-026",
@@ -465,8 +465,8 @@
           "text": "Valid SPIFFE IDs MUST have the scheme set to `spiffe`"
         }
       ],
-      "rule": "scheme MUST be spiffe; U+0130 is not ASCII",
-      "note": "U+0130 is not ASCII; RFC 3986 \u00a73.1 schemes are ASCII, so this is invalid under any reading of \u00a72.4."
+      "rule": "U+0130 LATIN CAPITAL LETTER I WITH DOT ABOVE in the scheme",
+      "note": "U+0130 lowercases to 'i' followed by U+0307 but isn't ASCII. RFC 3986 \u00a73.1 schemes are ASCII, so the input is invalid under any reading of \u00a72.4."
     },
     {
       "id": "V-SID-027",
@@ -492,8 +492,8 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "mixed-case scheme is the spiffe scheme",
-      "note": "The scheme is compared ASCII case-insensitively: SPIFFE-ID \u00a72.4 declares it case-insensitive, and RFC 3986 \u00a73.1 (incorporated by \u00a72) says schemes are case-insensitive, that specifications write them in lowercase, and that implementations should accept uppercase letters as equivalent. SPIFFE-ID sets no separate lowercase requirement on the scheme, unlike the host (\u00a72.1). The ID is therefore valid and within the \u00a72.3 support range. Only ASCII letters fold; non-ASCII look-alikes are rejected (V-SID-025, V-SID-026). value does not cover the scheme or how an implementation renders the ID."
+      "rule": "mixed-case scheme",
+      "note": "The deciding clause is \u00a72.4, which declares the scheme case-insensitive. RFC 3986 \u00a73.1, which \u00a72 incorporates, adds that schemes are case-insensitive, that their canonical form is lowercase, and that implementations should accept uppercase letters as equivalent to lowercase. Unlike the host (\u00a72.1), the scheme has no separate lowercase requirement, so the ID is valid and within the 2048 bytes implementations must support. Only ASCII letters fold: non-ASCII letters that case-map to ASCII ones are rejected (V-SID-025, V-SID-026). value doesn't cover the scheme or how an implementation writes the ID back."
     },
     {
       "id": "V-SID-030",
@@ -514,7 +514,7 @@
           "text": "The `host` part of the authority MUST NOT be empty."
         }
       ],
-      "rule": "host MUST NOT be empty"
+      "rule": "empty authority without a path"
     },
     {
       "id": "V-SID-031",
@@ -535,7 +535,7 @@
           "text": "The `host` part of the authority MUST NOT be empty."
         }
       ],
-      "rule": "host MUST NOT be empty"
+      "rule": "empty authority with a path"
     },
     {
       "id": "V-SID-032",
@@ -552,7 +552,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "host character set"
+      "rule": "space in the trust domain"
     },
     {
       "id": "V-SID-033",
@@ -569,7 +569,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "host character set; '~' is RFC 3986 unreserved but not allowed"
+      "rule": "'~' in the trust domain, which RFC 3986 allows in a host"
     },
     {
       "id": "V-SID-034",
@@ -591,8 +591,8 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "host MUST NOT contain percent-encoded characters",
-      "note": "'%' is also outside the host character set."
+      "rule": "percent-encoded character in the trust domain",
+      "note": "'%' is also outside the trust domain character set."
     },
     {
       "id": "V-SID-035",
@@ -613,7 +613,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "IPv6 literals are excluded"
+      "rule": "IPv6 literal as the trust domain"
     },
     {
       "id": "V-SID-036",
@@ -630,7 +630,7 @@
           "text": "The `userinfo` and `port` parts of the authority component MUST be empty."
         }
       ],
-      "rule": "userinfo MUST be empty"
+      "rule": "non-empty userinfo"
     },
     {
       "id": "V-SID-037",
@@ -647,7 +647,7 @@
           "text": "The `userinfo` and `port` parts of the authority component MUST be empty."
         }
       ],
-      "rule": "port MUST be empty"
+      "rule": "non-empty port"
     },
     {
       "id": "V-SID-038",
@@ -664,8 +664,8 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "host character set; U+212A KELVIN SIGN lowercases to 'k' but is not ASCII",
-      "note": "U+212A lowercases to 'k' but is not ASCII; the allowed set is ASCII under any reading of \u00a72.4."
+      "rule": "U+212A KELVIN SIGN in the trust domain",
+      "note": "U+212A lowercases to 'k' but isn't ASCII. The allowed characters are ASCII: \u00a72.1 lists them as [a-z0-9.-_], and \u00a72.3 notes that RFC 3986 permits only ASCII. So the input is invalid under any reading of \u00a72.4."
     },
     {
       "id": "V-SID-040",
@@ -682,7 +682,7 @@
           "text": "MUST NOT include a query or fragment component"
         }
       ],
-      "rule": "MUST NOT include a query"
+      "rule": "query component"
     },
     {
       "id": "V-SID-041",
@@ -699,8 +699,8 @@
           "text": "MUST NOT include a query or fragment component"
         }
       ],
-      "rule": "MUST NOT include a query; an empty query is still a query component",
-      "note": "RFC 3986 \u00a73.3 and \u00a73.4: the path ends at the first '?', and the '?' delimiter defines a query component even when it is empty."
+      "rule": "empty query after '?'",
+      "note": "RFC 3986 \u00a73.3 and \u00a73.4: the path ends at the first '?', and the '?' delimiter starts a query component even when the query is empty."
     },
     {
       "id": "V-SID-042",
@@ -717,7 +717,7 @@
           "text": "MUST NOT include a query or fragment component"
         }
       ],
-      "rule": "MUST NOT include a query (no path)",
+      "rule": "query without a path",
       "note": "RFC 3986 \u00a73.2: the authority ends at '?', so the path is empty and the query is 'a=b'."
     },
     {
@@ -735,7 +735,7 @@
           "text": "MUST NOT include a query or fragment component"
         }
       ],
-      "rule": "MUST NOT include a fragment"
+      "rule": "fragment component"
     },
     {
       "id": "V-SID-050",
@@ -757,8 +757,8 @@
           "text": "The path component MUST NOT include segments that are empty or are relative path modifiers (i.e. `.`, `..`)"
         }
       ],
-      "rule": "MUST NOT include a trailing '/'",
-      "note": "Under RFC 3986 a trailing '/' also ends the path with an empty segment."
+      "rule": "path of only '/'",
+      "note": "Under RFC 3986 \u00a73.3, a trailing '/' also ends the path with an empty segment."
     },
     {
       "id": "V-SID-051",
@@ -780,7 +780,7 @@
           "text": "The path component MUST NOT include segments that are empty or are relative path modifiers (i.e. `.`, `..`)"
         }
       ],
-      "rule": "MUST NOT include a trailing '/'"
+      "rule": "trailing '/' after a segment"
     },
     {
       "id": "V-SID-052",
@@ -797,7 +797,7 @@
           "text": "The path component MUST NOT include segments that are empty or are relative path modifiers (i.e. `.`, `..`)"
         }
       ],
-      "rule": "MUST NOT include empty segments"
+      "rule": "empty first path segment"
     },
     {
       "id": "V-SID-053",
@@ -814,7 +814,7 @@
           "text": "The path component MUST NOT include segments that are empty or are relative path modifiers (i.e. `.`, `..`)"
         }
       ],
-      "rule": "MUST NOT include empty segments"
+      "rule": "empty path segment between two others"
     },
     {
       "id": "V-SID-054",
@@ -831,7 +831,7 @@
           "text": "The path component MUST NOT include segments that are empty or are relative path modifiers (i.e. `.`, `..`)"
         }
       ],
-      "rule": "MUST NOT include '.' segments"
+      "rule": "'.' path segment"
     },
     {
       "id": "V-SID-055",
@@ -848,7 +848,7 @@
           "text": "The path component MUST NOT include segments that are empty or are relative path modifiers (i.e. `.`, `..`)"
         }
       ],
-      "rule": "MUST NOT include '..' segments"
+      "rule": "'..' path segment"
     },
     {
       "id": "V-SID-060",
@@ -870,8 +870,8 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "path MUST NOT include percent-encoded characters",
-      "note": "'%' is also outside the segment character set."
+      "rule": "percent-encoded character in the path",
+      "note": "'%' is also outside the path segment character set."
     },
     {
       "id": "V-SID-061",
@@ -893,7 +893,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "path MUST NOT include percent-encoded characters (encoded dot)"
+      "rule": "percent-encoded dot in the path"
     },
     {
       "id": "V-SID-062",
@@ -910,7 +910,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "segment character set; '~' is RFC 3986 unreserved but not allowed"
+      "rule": "'~' in a path segment, which RFC 3986 allows in a path"
     },
     {
       "id": "V-SID-063",
@@ -927,7 +927,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "segment character set; ':' is an RFC 3986 pchar but not allowed"
+      "rule": "':' in a path segment, which RFC 3986 allows in a path"
     },
     {
       "id": "V-SID-064",
@@ -944,7 +944,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "segment character set"
+      "rule": "space in a path segment"
     },
     {
       "id": "V-SID-065",
@@ -961,7 +961,7 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "segment character set; trailing newline"
+      "rule": "trailing newline"
     },
     {
       "id": "V-SID-066",
@@ -978,7 +978,8 @@
           "text": "Individual path segments MUST contain only letters, numbers, dots, dashes, and underscores ([a-zA-Z0-9.-_])."
         }
       ],
-      "rule": "segment character set; non-ASCII"
+      "rule": "non-ASCII letter in a path segment",
+      "note": "'\u00e9' is a letter but isn't ASCII. The allowed characters are ASCII: \u00a72.2 lists them as [a-zA-Z0-9.-_], and \u00a72.3 notes that RFC 3986 permits only ASCII."
     },
     {
       "id": "V-SID-080",
@@ -1004,8 +1005,8 @@
           "text": "SPIFFE implementations MUST support SPIFFE URIs up to 2048 bytes in length"
         }
       ],
-      "rule": "uppercase scheme is the spiffe scheme",
-      "note": "The scheme is compared ASCII case-insensitively: SPIFFE-ID \u00a72.4 declares it case-insensitive, and RFC 3986 \u00a73.1 (incorporated by \u00a72) says schemes are case-insensitive, that specifications write them in lowercase, and that implementations should accept uppercase letters as equivalent. SPIFFE-ID sets no separate lowercase requirement on the scheme, unlike the host (\u00a72.1). The ID is therefore valid and within the \u00a72.3 support range. Only ASCII letters fold; non-ASCII look-alikes are rejected (V-SID-025, V-SID-026). value does not cover the scheme or how an implementation renders the ID."
+      "rule": "uppercase scheme",
+      "note": "The deciding clause is \u00a72.4, which declares the scheme case-insensitive. RFC 3986 \u00a73.1, which \u00a72 incorporates, adds that schemes are case-insensitive, that their canonical form is lowercase, and that implementations should accept uppercase letters as equivalent to lowercase. Unlike the host (\u00a72.1), the scheme has no separate lowercase requirement, so the ID is valid and within the 2048 bytes implementations must support. Only ASCII letters fold: non-ASCII letters that case-map to ASCII ones are rejected (V-SID-025, V-SID-026). value doesn't cover the scheme or how an implementation writes the ID back."
     },
     {
       "id": "V-SID-081",
@@ -1023,8 +1024,8 @@
           "text": "The scheme and trust domain name of the SPIFFE ID are case-insensitive."
         }
       ],
-      "rule": "uppercase trust domain",
-      "ambiguity": "The host is required to be lowercase (\u00a72.1) and the trust domain name is also declared case-insensitive (\u00a72.4). Whether an uppercase trust domain is valid input, and in which form it is returned, is not settled by the text."
+      "rule": "uppercase trust domain name",
+      "ambiguity": "\u00a72.1 requires the host to be lowercase, and \u00a72.4 declares the trust domain name case-insensitive. The text settles neither whether an uppercase trust domain name is valid nor in which form an implementation returns it."
     },
     {
       "id": "V-SID-082",
@@ -1038,8 +1039,8 @@
           "text": "The `userinfo` and `port` parts of the authority component MUST be empty."
         }
       ],
-      "rule": "empty port with ':' delimiter",
-      "ambiguity": "The text requires the port part to be empty, which an empty port after ':' satisfies literally. RFC 3986 \u00a76.2.3 treats an empty port as equivalent to no port, which would make the trust domain name 'example.org', while the text defines the trust domain name as the whole authority, 'example.org:'. Whether the input is valid, and which name it carries, is not settled by the text."
+      "rule": "empty port after ':'",
+      "ambiguity": "Read literally, an empty port after ':' meets the \u00a72.1 requirement that the port be empty, and RFC 3986 \u00a76.2.3 makes an empty port equivalent to no port, which would make the trust domain name 'example.org'. But \u00a72.1 defines the trust domain name as the whole authority, 'example.org:', and 'empty' may mean that there is no port at all: RFC 3986 \u00a73.2 notes that some schemes don't allow the port subcomponent. The text settles neither whether the input is valid nor which name it carries."
     },
     {
       "id": "V-SID-083",
@@ -1053,8 +1054,8 @@
           "text": "The `userinfo` and `port` parts of the authority component MUST be empty."
         }
       ],
-      "rule": "empty userinfo with '@' delimiter",
-      "ambiguity": "The text requires the userinfo part to be empty, which an empty userinfo before '@' satisfies literally. The text defines the trust domain name as the whole authority, '@example.org', and RFC 3986 \u00a76.2.3 treats delimiters in userinfo as usually significant. Whether the input is valid, and which name it carries, is not settled by the text."
+      "rule": "empty userinfo before '@'",
+      "ambiguity": "Read literally, an empty userinfo before '@' meets the \u00a72.1 requirement that the userinfo be empty, and \u00a72.1 defines the trust domain name as the whole authority, which would make it '@example.org'. But, as in V-SID-082, 'empty' may mean that there is no userinfo at all, and RFC 3986 \u00a76.2.3 says normalization shouldn't remove a delimiter whose component is empty unless the scheme specification allows it; SPIFFE-ID says nothing about it. The text settles neither whether the input is valid nor which name it carries."
     },
     {
       "id": "V-SID-100",
@@ -1075,7 +1076,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "valid trust domain name: non-empty lowercase host of allowed characters, no userinfo or port"
+      "rule": "valid trust domain name"
     },
     {
       "id": "V-SID-101",
@@ -1101,8 +1102,8 @@
           "text": "therefore a maximum length of a trust domain name is 255 bytes"
         }
       ],
-      "rule": "valid trust domain name of 255 bytes",
-      "note": "\u00a72.3 states a 255-byte maximum for a trust domain name, so 255 bytes is within it. As a SPIFFE ID, spiffe://<name> is 264 bytes, within the 2048 bytes implementations MUST support."
+      "rule": "255-byte trust domain name",
+      "note": "\u00a72.3 states a 255-byte maximum for a trust domain name, and this name is exactly 255 bytes. As an ID, spiffe://<name> is 264 bytes, within the 2048 bytes implementations must support. Whether a longer trust domain name must be rejected isn't settled, and no case tests one."
     },
     {
       "id": "V-SID-102",
@@ -1119,7 +1120,7 @@
           "text": "The `host` part of the authority MUST NOT be empty."
         }
       ],
-      "rule": "host MUST NOT be empty"
+      "rule": "empty input"
     },
     {
       "id": "V-SID-103",
@@ -1136,7 +1137,7 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "host character set"
+      "rule": "space in the name"
     },
     {
       "id": "V-SID-104",
@@ -1157,8 +1158,8 @@
           "text": "The `userinfo` and `port` parts of the authority component MUST be empty."
         }
       ],
-      "rule": "port MUST be empty",
-      "note": "The trust domain name is the authority component; RFC 3986 \u00a73.2 reads ':8443' as a port, which must be empty."
+      "rule": "port after the host",
+      "note": "The trust domain name is an authority component (\u00a72.1), and RFC 3986 \u00a73.2 reads ':8443' as its port, which must be empty."
     },
     {
       "id": "V-SID-105",
@@ -1175,8 +1176,8 @@
           "text": "The `host` part of the authority MUST contain only letters, numbers, dots, dashes, and underscores ([a-z0-9.-_])."
         }
       ],
-      "rule": "host character set; U+212A KELVIN SIGN",
-      "note": "U+212A lowercases to 'k' but is not ASCII; the allowed set is ASCII under any reading of \u00a72.4."
+      "rule": "U+212A KELVIN SIGN in the name",
+      "note": "U+212A lowercases to 'k' but isn't ASCII. The allowed characters are ASCII: \u00a72.1 lists them as [a-z0-9.-_], and \u00a72.3 notes that RFC 3986 permits only ASCII. So the input is invalid under any reading of \u00a72.4."
     },
     {
       "id": "V-SID-110",
@@ -1194,8 +1195,8 @@
           "text": "The scheme and trust domain name of the SPIFFE ID are case-insensitive."
         }
       ],
-      "rule": "uppercase trust domain",
-      "ambiguity": "The host is required to be lowercase (\u00a72.1) and the trust domain name is also declared case-insensitive (\u00a72.4). Whether an uppercase trust domain is valid input, and in which form it is returned, is not settled by the text."
+      "rule": "uppercase trust domain name",
+      "ambiguity": "\u00a72.1 requires the host to be lowercase, and \u00a72.4 declares the trust domain name case-insensitive. The text settles neither whether an uppercase trust domain name is valid nor in which form an implementation returns it."
     }
   ]
 }
