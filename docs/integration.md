@@ -19,6 +19,8 @@ Before running any case, the adapter asserts two things in its own language, and
 - the SHA-256 of the manifest file's bytes equals its digest in `vectors/SHA256SUMS` at your tag;
 - `format_version` is `1`.
 
+Copy the digest from `SHA256SUMS` at your tag into the adapter. Only the shell check below needs the file, so vendoring it is optional.
+
 The digest check protects against a copy that drifted from the tag: edited, re-encoded, taken from another tag or another file. It doesn't establish where the copy came from, because `SHA256SUMS` comes from the same place. What you trust is the tag you fetched from on GitHub; the digest keeps your copy equal to it.
 
 To check a copy from a shell, run this in the directory that holds the manifest and `SHA256SUMS`. It fails when either file is missing, when `SHA256SUMS` has no line for the manifest and when the digest doesn't match, with GNU coreutils and on macOS, and it doesn't rely on `pipefail`. Where `sha256sum` isn't available, `shasum -a 256 -c -` works the same way.
@@ -129,14 +131,14 @@ The adapter fails the test run when any of these is true:
 - the adapter or the test infrastructure fails, rather than the implementation: see [Outcomes](#outcomes);
 - a scored case is an unexpected failure;
 - a listed known failure now passes: remove it from the list;
-- a listed ID matches no live case, or matches one that is unscored or whose operation you don't declare: remove or update the entry;
+- a listed ID isn't a live scored case of a declared operation: it matches no case, or a retired case, an unscored case or a case whose operation you don't declare. Remove or update the entry;
 - a declared operation is unavailable: every scored case of that operation ended in `error`. This holds whether or not those cases are on the known-failure list, so listing errors can't hide a lost operation.
 
 Nothing else fails CI. A green run means nothing changed against your known-failure list and your declared operations; it doesn't mean that every scored case passes.
 
 ## Report results
 
-Report results against the corpus version and the operations you declare, with these counts. Every case that isn't retired is in exactly one of them:
+If the run failed because of an adapter defect or a test-infrastructure failure (see [Outcomes](#outcomes)), it has no valid counts: report it as failed and don't report counts, even when your framework runs one test per case and continues after the failed test. Otherwise, report results against the corpus version and the operations you declare, with these counts. Every case that isn't retired is in exactly one of them:
 
 - **passed**, **known failures** and **unexpected failures**: scored cases of declared operations, by result. Together they are the scored cases run, the denominator for "passed".
 - **unscored**: cases of declared operations with `expected: null`.
@@ -163,7 +165,7 @@ The correction keeps the case ID and ships in a tag chosen by the [versioning ru
 
 1. Read the [CHANGELOG](../CHANGELOG.md) entries between your tag and the new one.
 2. Vendor the manifests from the new tag, check them as in [Verify the vendored manifest](#verify-the-vendored-manifest), and update the expected digest in the adapter. If `format_version` changed, update the adapter for the new format first.
-3. Reconcile the known-failure list with the new manifest: drop entries for cases that are now retired or unscored, and review entries for cases whose expectation or `value` the CHANGELOG says changed.
+3. Reconcile the known-failure list with the new manifest: remove or update the entries that no longer match a case you run, as in [What fails CI](#what-fails-ci), and review entries for cases whose expectation or `value` the CHANGELOG says changed.
 4. Run the adapter, then update the list: remove cases that now pass, and add new failures with their issues.
 
 [Versioning](#versioning) says what each kind of tag can change in your results.
