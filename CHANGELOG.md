@@ -1,9 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.3.0
 
-- `x509-svid`: Add a group of 26 cases, V-XSVID-001 to V-XSVID-070, for the new operation `validate_svid`: the leaf certificate rules a validator applies when it authenticates a peer's X.509-SVID. 14 are scored, all expecting a rejection. 12 are unscored, among them the conforming leaf, because the text doesn't settle the outcome or doesn't oblige a validator to accept. The clauses quote X509-SVID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Adapters need the setup check described in [The `x509-svid` group](docs/integration.md#the-x509-svid-group). Adapters for `spiffe-id` aren't affected.
-- The guide's shell check of a vendored manifest now takes the group's name, so it works for either manifest.
+- `x509-svid`: Add a group of 26 cases, V-XSVID-001 to V-XSVID-070, for the new operation `validate_svid`: the leaf certificate rules a validator applies when it authenticates a peer's X.509-SVID. 14 are scored, all expecting a rejection. 12 are unscored, among them the conforming leaf, because the text doesn't settle the outcome or doesn't oblige a validator to accept. The clauses quote X509-SVID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Adapters for this group need the setup check described in [The `x509-svid` group](docs/integration.md#the-x509-svid-group). Adapters for `spiffe-id` aren't affected.
 - The upgrade steps in the integration guide now include updating the recorded tag and the corpus version in reports, not only the digest.
 
 ## v0.2.0
