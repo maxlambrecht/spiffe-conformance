@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
 
 - `bundle-selection`: Add a group of 19 cases, V-BNDL-001 to V-BNDL-066, for the new operations `validate_jwt_with_bundles` and `validate_x509_with_bundles`: a validator that holds the bundles of several trust domains must reject an SVID that verifies only with another trust domain's bundle. 15 are scored, all expecting a rejection. The 4 controls, whose SVID verifies with its own trust domain's bundle, are unscored, because the text doesn't oblige a validator to accept. The clauses quote SPIFFE Workload API at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Adapters for this group need a [setup check](docs/integration.md#check-the-setup-first) with both controls of each operation, and must [leave the choice of bundle to the implementation](docs/integration.md#leave-the-choice-of-bundle-to-the-implementation). Adapters for the other groups aren't affected.
 
