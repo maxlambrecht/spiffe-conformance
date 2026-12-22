@@ -2,7 +2,7 @@
 
 This guide is for writing the adapter that runs spiffe-conformance cases against a SPIFFE implementation, in any language and test framework. It applies to corpus `v0.3.0` and manifest `format_version` 1.
 
-Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line.
+Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line. The `jwt-svid` group isn't in a tag yet.
 
 The adapter does four things: it checks the vendored manifest, decides how to treat each case, runs the cases it can, and fails CI only when results change against a list you keep. The [adapter outline](#adapter-outline) at the end puts these together.
 
@@ -64,15 +64,21 @@ The `x509-svid` group has one operation, described in [The `x509-svid` group](#t
 | --- | --- | --- |
 | `validate_svid` | a peer's certificate chain and its trust domain's authorities | none: no case expects `accept` |
 
+The `jwt-svid` group also has one, described in [The `jwt-svid` group](#the-jwt-svid-group):
+
+| Operation | Input | `value` on accept |
+| --- | --- | --- |
+| `validate_jwt_svid` | a token, the validator's audience and the trust domain's JWT authorities | none: no case expects `accept` |
+
 Case fields:
 
 - `id`: stable for the life of the case, and never reused.
-- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. For `validate_svid`, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group).
+- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. For `validate_svid` and `validate_jwt_svid`, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group) and [The `jwt-svid` group](#the-jwt-svid-group).
 - `input_bytes`: the UTF-8 length of `input`, given where the length is what the case tests. It is informative; you don't need to check it.
 - `expected`: `accept` or `reject` for a scored case, `null` for an unscored one.
 - `value`: present when `expected` is `accept`; what the operation must return.
 - `error_category`: present when `expected` is `reject`; the rules the input breaks. It is informative. The specification defines no error kinds, so never compare it with your implementation's errors.
-- `basis`: the keyword (MUST, SHOULD or MAY, as `mandatory`, `recommended` or `optional`) of the requirement the case concerns. The SPIFFE-ID and X509-SVID documents don't incorporate BCP 14 (RFC 2119 and RFC 8174), so the keywords are read in their usual sense. `basis` doesn't change how a case is run or classified.
+- `basis`: the keyword (MUST, SHOULD or MAY, as `mandatory`, `recommended` or `optional`) of the requirement the case concerns. The SPIFFE-ID, X509-SVID and JWT-SVID documents don't incorporate BCP 14 (RFC 2119 and RFC 8174), so the keywords are read in their usual sense. `basis` doesn't change how a case is run or classified.
 - `clauses`: verbatim quotes from the pinned document, each with its section.
 - `rule`: a short summary of what the case tests.
 - `note`: context for reading or running the case. It never changes the expected outcome.
@@ -93,13 +99,7 @@ Decode the base64 and pass the bytes on as they are.
 
 The group covers the leaf certificate rules: the number of URI SANs, the SPIFFE ID's scheme and path, basic constraints, key usage and extended key usage. It has no cases about path validation, SPIFFE ID syntax or handshake behavior. Every chain is one certificate issued by the one authority, and passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. Every certificate is valid from 2020 to the end of 9999, so the adapter doesn't need to control the clock.
 
-Every scored case expects a rejection. The specification says what a validator must ensure, not that it must accept whatever passes, so cases with a certificate that passes every check are unscored. No case has a `value`: compare only the outcome.
-
-### Check the setup first
-
-An adapter or an implementation that refuses every certificate would pass every scored case. Before the scored cases, run V-XSVID-001, the conforming leaf, once. This is the one exception to not running unscored cases. V-XSVID-001 stays unscored, and is counted as unscored.
-
-If the outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept the certificate. If your validator is stricter on purpose, configure it to accept V-XSVID-001 for these tests. Until it does, it can't use this group.
+Every scored case expects a rejection. The specification says what a validator must ensure, not that it must accept whatever passes, so cases with a certificate that passes every check are unscored. No case has a `value`: compare only the outcome. Run the [setup check](#check-the-setup-first) before the scored cases.
 
 ### Count only rejections by the validation
 
@@ -110,13 +110,41 @@ A rejection counts only if it comes from the implementation's validation of the 
 
 If the implementation validates certificates only during a TLS handshake, run one against a test peer that presents `chain` with `private_key`. Use a new connection for each case, with session resumption off, because a resumed session doesn't present the certificate again. A handshake that fails before that validation, for example because the test peer can't load the certificate or the two sides share no protocol version, or after the validation succeeded, isn't a rejection. Classify it by where it failed, as in [Outcomes](#outcomes): `error` inside the implementation's operation, and a test-infrastructure failure outside it.
 
+## The `jwt-svid` group
+
+`validate_jwt_svid` validates a JWT-SVID for an audience, given the JWT authorities of its trust domain, as JWT-SVID §2 to §5 describe. `input` has:
+
+- `token`: the token exactly as received. It may hold characters that no JWT can have. Pass it on unchanged, without trimming it.
+- `audience`: the one value the validator identifies with. Configure exactly this value.
+- `trust_domain` and `jwt_authorities`: the name of the trust domain, and its JWT authorities as a JWK Set. Configure them as the only trusted authorities. The signing key is a test key that anyone can derive: never trust it outside the test.
+
+The group covers the `alg` header, the `aud` and `exp` claims, the signature, `crit` and the serialization. Only unscored cases test the rules for `kid`, `typ`, headers the document doesn't describe, `nbf` and `sub`. There are no cases about choosing the trust domain's keys, clock leeway or replay protection.
+
+`exp` is the end of 9999, except in V-JSVID-030, which has none, V-JSVID-031, which expired in 2020, and V-JSVID-033, an unscored case where it is a string. So the adapter doesn't need to control the clock.
+
+The conforming token is signed with ES256, so the implementation has to support that algorithm. Don't configure support for the `crit` extension `urn:example:x`: V-JSVID-050 assumes that the validator doesn't understand or support it.
+
+As in the `x509-svid` group, every scored case expects a rejection, no case has a `value`, and the adapter runs a [setup check](#check-the-setup-first) first.
+
+A rejection counts only if it comes from the implementation's validation of the token:
+
+- Loading `jwt_authorities` is the adapter's work, so a failure there isn't a rejection, but a test-infrastructure failure.
+- If the implementation also takes an authorization policy, allow any SPIFFE ID in these tests.
+- Turn replay protection off, or run each case, the setup check included, without state from earlier ones. Several tokens carry V-JSVID-001's signature, so a validator that has seen it could reject them as replays.
+
+## Check the setup first
+
+An adapter or an implementation that refuses every input would pass every scored case of the `x509-svid` and `jwt-svid` groups. Before the scored cases of either group, run its setup case once: V-XSVID-001, the conforming leaf, or V-JSVID-001, the conforming token. These are the only exceptions to not running unscored cases. The setup case stays unscored, and is counted as unscored.
+
+If the outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept the setup case. If your validator is stricter on purpose, configure it to accept the setup case for these tests. Until it does, it can't use the group.
+
 ## Classify each case
 
 Every case ends up in exactly one class. Apply these rules in order and stop at the first that matches:
 
 1. The case has `retired`: skip it. It isn't counted anywhere.
 2. Your adapter doesn't declare the case's operation: the case is **unsupported**. Don't run it.
-3. `expected` is `null`: the case is **unscored**. Don't run it. The one exception is V-XSVID-001, which an `x509-svid` adapter runs once as a [setup check](#check-the-setup-first); it is still unscored.
+3. `expected` is `null`: the case is **unscored**. Don't run it. The exceptions are V-XSVID-001 and V-JSVID-001, which an adapter for their group runs once as a [setup check](#check-the-setup-first); they are still unscored.
 4. Otherwise, run it. The case is scored, and the result is one of:
    - **passed**: the outcome matches `expected`, as defined in [Outcomes](#outcomes);
    - **known failure**: it doesn't match, and your [known-failure list](#known-failures) has the case with the same observed outcome;
@@ -165,7 +193,7 @@ The adapter fails the test run when any of these is true:
 
 - the vendored manifest fails [verification](#verify-the-vendored-manifest): its digest doesn't match, or `format_version` isn't `1`. The run stops before any case runs;
 - a declared operation isn't a key of the manifest's `operations`. The run stops before any case runs;
-- in the `x509-svid` group, the [setup check](#check-the-setup-first) fails: V-XSVID-001 isn't accepted. The run stops before any scored case runs;
+- in the `x509-svid` or `jwt-svid` group, the [setup check](#check-the-setup-first) fails: V-XSVID-001 or V-JSVID-001 isn't accepted. The run stops before any scored case runs;
 - the run executes no scored case;
 - the adapter or the test infrastructure fails, rather than the implementation: see [Outcomes](#outcomes);
 - a scored case is an unexpected failure;
@@ -261,7 +289,7 @@ manifest = parse_json(bytes)
 require manifest.format_version == 1
 for op in OPERATIONS:
     require op in manifest.operations
-# An adapter for x509-svid runs its setup check here: V-XSVID-001 must be accepted.
+# An adapter for x509-svid or jwt-svid runs its setup check here: V-XSVID-001 or V-JSVID-001 must be accepted.
 
 live = { case.id: case for case in manifest.cases if "retired" not in case }
 regressions = []

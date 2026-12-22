@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `jwt-svid`: Add a group of 34 cases, V-JSVID-001 to V-JSVID-071, for the new operation `validate_jwt_svid`: what a validator rejects when it validates a JWT-SVID for an audience, given its trust domain's JWT authorities. 25 are scored, all expecting a rejection. 9 are unscored, among them the conforming token, because the text doesn't settle the outcome or doesn't oblige a validator to accept. The clauses quote JWT-SVID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Adapters for this group need a [setup check](docs/integration.md#check-the-setup-first), like those for `x509-svid`. Adapters for the other groups aren't affected.
+
 ## v0.3.0
 
 - `x509-svid`: Add a group of 26 cases, V-XSVID-001 to V-XSVID-070, for the new operation `validate_svid`: the leaf certificate rules a validator applies when it authenticates a peer's X.509-SVID. 14 are scored, all expecting a rejection. 12 are unscored, among them the conforming leaf, because the text doesn't settle the outcome or doesn't oblige a validator to accept. The clauses quote X509-SVID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Adapters for this group need the setup check described in [The `x509-svid` group](docs/integration.md#the-x509-svid-group). Adapters for `spiffe-id` aren't affected.
