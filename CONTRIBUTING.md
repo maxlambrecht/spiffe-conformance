@@ -65,7 +65,7 @@ python3 tools/check.py --spiffe-repo ../spiffe --since-release
 `--since-release` compares with the highest release tag reachable from the parent of `HEAD`, and prints `Comparing with <tag>, the previous release.` If it finds none, for example in a clone without tags, it prints `No release tag before HEAD; checking without a comparison.` and the comparison doesn't run. Check that line. When it doesn't name the release you mean, for example because your changes are uncommitted on a checkout of the latest tag, name the tag instead:
 
 ```bash
-python3 tools/check.py --spiffe-repo ../spiffe --since v0.2.0
+python3 tools/check.py --spiffe-repo ../spiffe --since v0.3.0
 ```
 
 ## Corrections
