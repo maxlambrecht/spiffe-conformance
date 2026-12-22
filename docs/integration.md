@@ -1,8 +1,8 @@
 # Running the vectors in your test suite
 
-This guide is for writing the adapter that runs spiffe-conformance cases against a SPIFFE implementation, in any language and test framework. It applies to corpus `v0.3.0` and manifest `format_version` 1.
+This guide is for writing the adapter that runs spiffe-conformance cases against a SPIFFE implementation, in any language and test framework. It applies to corpus `v0.4.0` and manifest `format_version` 1.
 
-Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line. The `jwt-svid` group isn't in a tag yet.
+Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line.
 
 The adapter does four things: it checks the vendored manifest, decides how to treat each case, runs the cases it can, and fails CI only when results change against a list you keep. The [adapter outline](#adapter-outline) at the end puts these together.
 
@@ -36,7 +36,7 @@ sum=$(grep -E "^[0-9a-f]{64}  $group\.json\$" SHA256SUMS) && printf '%s\n' "$sum
 
 | Identifier | Where it lives | What it tells you |
 | --- | --- | --- |
-| Corpus version | The git tag, such as `v0.3.0` | Which cases and expectations you run. Record it next to the vendored files and in your reports. |
+| Corpus version | The git tag, such as `v0.4.0` | Which cases and expectations you run. Record it next to the vendored files and in your reports. |
 | Format version | `format_version` in each manifest | How to read the file. The adapter asserts it. |
 | Specification revision | `spec.commit` and `spec.document_blob` in each manifest | Which text of the specification the clauses quote. |
 
@@ -211,11 +211,11 @@ If the run failed because of an adapter defect or a test-infrastructure failure 
 - **unscored**: cases of declared operations with `expected: null`.
 - **unsupported**: cases of operations you don't declare, scored or not. Also say how many of them are scored, since those are expectations your results don't cover.
 
-For example, for `v0.3.0` with both operations declared, and with only `parse_id` declared:
+For example, for `v0.4.0` with both operations declared, and with only `parse_id` declared:
 
 ```text
-spiffe-conformance v0.3.0 spiffe-id, operations parse_id and parse_trust_domain: 53 of 55 scored cases passed (2 known failures, 0 unexpected failures); 4 unscored; 0 unsupported
-spiffe-conformance v0.3.0 spiffe-id, operation parse_id: 47 of 49 scored cases passed (2 known failures, 0 unexpected failures); 3 unscored; 7 unsupported, 6 of them scored
+spiffe-conformance v0.4.0 spiffe-id, operations parse_id and parse_trust_domain: 53 of 55 scored cases passed (2 known failures, 0 unexpected failures); 4 unscored; 0 unsupported
+spiffe-conformance v0.4.0 spiffe-id, operation parse_id: 47 of 49 scored cases passed (2 known failures, 0 unexpected failures); 3 unscored; 7 unsupported, 6 of them scored
 ```
 
 The counts describe what you ran. They aren't a verdict on the implementation: passing every scored case doesn't establish compliance with the SPIFFE specifications, which this corpus covers only in part, and an unsupported operation isn't noncompliance, since the specifications don't require a standalone operation for each one here. Report CI status separately from the counts.
@@ -254,7 +254,7 @@ A move of a manifest's specification pin that leaves every cited clause unchange
 A pseudocode fragment of the rules above, for an adapter that declares only `parse_id`. `sdk.parse_spiffe_id` and `sdk.InvalidSpiffeIdError` stand for your implementation's parser and its documented invalid-input error. The fragment leaves out how your framework reports one test per case and applies its timeout; a timeout of the implementation call must end as `error`. `require` fails the whole run at once; entries in `regressions` fail it after the report.
 
 ```text
-CORPUS     = "v0.3.0"
+CORPUS     = "v0.4.0"
 MANIFEST   = "testdata/spiffe-conformance/spiffe-id.json"     # vendored from CORPUS
 SHA256     = "<digest of spiffe-id.json in vectors/SHA256SUMS at CORPUS>"
 OPERATIONS = { "parse_id": run_parse_id }                    # declared operations

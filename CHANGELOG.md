@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0
 
 - `jwt-svid`: Add a group of 34 cases, V-JSVID-001 to V-JSVID-071, for the new operation `validate_jwt_svid`: what a validator rejects when it validates a JWT-SVID for an audience, given its trust domain's JWT authorities. 25 are scored, all expecting a rejection. 9 are unscored, among them the conforming token, because the text doesn't settle the outcome or doesn't oblige a validator to accept. The clauses quote JWT-SVID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7. Adapters for this group need a [setup check](docs/integration.md#check-the-setup-first), like those for `x509-svid`. Adapters for the other groups aren't affected.
 
