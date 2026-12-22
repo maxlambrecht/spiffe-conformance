@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.2.0
+
+- `spiffe-id`: Add V-SID-067, a scored `parse_id` case: `spiffe://example.org/x@y` must be rejected, because §2.2 doesn't allow `@` in a path segment. Existing cases are unchanged. The group now has 59 cases, 55 of them scored.
+
 ## v0.1.1
 
 - `spiffe-id`: The operation descriptions and case prose are rewritten. No case's input, expected outcome, `value`, `basis` or clauses changed. `parse_trust_domain` no longer makes the §2.3 255-byte maximum an acceptance condition; no case tests a longer name, and whether one must be rejected isn't settled.
