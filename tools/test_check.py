@@ -9,6 +9,7 @@ temporary directory, so the tests need git and jsonschema but no network and
 no SPIFFE checkout.
 """
 
+import base64
 import contextlib
 import hashlib
 import io
@@ -114,6 +115,10 @@ def tearDownModule():
 
 def clause(section, text):
     return {"section": section, "text": text}
+
+
+def b64(data):
+    return base64.b64encode(data).decode()
 
 
 def sample_manifest(group="sample", prefix="V-TST"):
@@ -308,6 +313,24 @@ class CheckTestCase(unittest.TestCase):
                 "basis": "mandatory",
                 "clauses": [clause("2.1", TD_CHAR)],
                 "rule": "bundle",
+            })
+        self.edit(add)
+
+    def add_svid_case(self, **input):
+        """Add a rejected validate_svid case, V-TST-020, with the given input fields."""
+        def add(m):
+            m["operations"]["validate_svid"] = "Input: a chain."
+            m["cases"].append({
+                "id": "V-TST-020",
+                "operation": "validate_svid",
+                "input": {"chain": [b64(b"leaf")], "private_key": b64(b"key"),
+                          "trust_domain": "example.org", "authorities": [b64(b"authority")],
+                          **input},
+                "expected": "reject",
+                "error_category": ["scheme"],
+                "basis": "mandatory",
+                "clauses": [clause("2", SCHEME)],
+                "rule": "invalid SVID",
             })
         self.edit(add)
 
@@ -615,6 +638,44 @@ class OperationContractTest(CheckTestCase):
                 self.setUp()
                 self.add_bundle_operation(then=then)
                 self.assertFails("V-TST-010", "parse_bundle", "no contract")
+
+    def test_validate_svid_passes(self):
+        self.add_svid_case()
+        self.assertPasses()
+
+    def test_validate_svid_input_rules_apply(self):
+        self.add_svid_case()
+        forms = {
+            "string": (lambda c: c.__setitem__("input", "MIIB"), "is not of type 'object'"),
+            "no key": (lambda c: c["input"].pop("private_key"), "'private_key' is a required"),
+            "unknown key": (lambda c: c["input"].__setitem__("x", "y"), "'x' was unexpected"),
+            "empty chain": (lambda c: c["input"].__setitem__("chain", []), "input/chain"),
+            "empty authorities": (lambda c: c["input"].__setitem__("authorities", []),
+                                  "input/authorities"),
+        }
+        valid = self.manifest()
+        for label, (change, message) in forms.items():
+            with self.subTest(label):
+                self.write_manifest("sample", valid)
+                self.edit_case("V-TST-020", change)
+                self.assertFails("V-TST-020", message)
+
+    def test_validate_svid_bytes_must_be_base64(self):
+        for text in ("", "TUl", "TUlJQg", "TUlJ-_==", "TU lJ", "TUlJ\n", "TUlJ=", "=TUl"):
+            with self.subTest(text):
+                self.setUp()
+                self.add_svid_case(private_key=text)
+                self.assertFails("V-TST-020: input/private_key")
+
+    def test_validate_svid_accept_fails(self):
+        def accept(c):
+            del c["error_category"]
+            c.update(expected="accept", value={"spiffe_id": "spiffe://example.org/workload"})
+        self.add_svid_case()
+        self.edit_case("V-TST-020", accept)
+        self.assertFails("V-TST-020", "False schema does not allow")
+        self.edit_case("V-TST-020", lambda c: c.pop("value"))
+        self.assertFails("V-TST-020", "'value' is a required property")
 
     def test_parse_trust_domain_value_without_trust_domain_fails(self):
         self.edit_case("V-TST-006", lambda c: c.__setitem__("value", {}))

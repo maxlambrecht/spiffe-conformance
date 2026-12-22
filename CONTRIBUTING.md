@@ -4,24 +4,25 @@ New cases, corrections to existing ones and reports of unclear specification tex
 
 ## What belongs here
 
-A case tests a requirement of the pinned SPIFFE specifications, or of a standard they incorporate, such as RFC 3986 for SPIFFE IDs. These don't belong here, and stay in each implementation's own tests:
+A case tests a requirement of the pinned SPIFFE specifications, or of a standard they incorporate, such as RFC 3986 for SPIFFE IDs or RFC 5280 for X.509-SVIDs. These don't belong here, and stay in each implementation's own tests:
 
 - implementation policy and hardening beyond what the specification requires;
 - API conventions, such as error types, messages or how an ID is rendered;
-- in the `spiffe-id` group, rules that depend on where an ID is used, such as SVID validation.
+- in the `spiffe-id` group, rules that depend on where an ID is used, such as SVID validation;
+- in the `x509-svid` group, path validation, SPIFFE ID syntax and handshake behavior.
 
 ## Writing a case
 
 1. Find the requirement in the pinned document (`spec.commit` and `spec.document` in the manifest) and quote it verbatim in `clauses`, with the number of the section whose own text contains it, not one of its subsections.
 2. Derive the expected outcome from the text alone. Don't consult or run any implementation to decide it, go-spiffe included. For an `accept`, derive `value` the same way. For a `reject`, list the rules the input breaks in `error_category`, adding a category with its clause if none fits.
 3. If the text doesn't settle the outcome, set `expected` to `null` and explain the competing readings in `ambiguity`. Don't resolve it in the case. An unsettled outcome is worth raising with the [SPIFFE specification](https://github.com/spiffe/spiffe) too.
-4. Write `rule` as a short phrase saying what the case tests. Use `note` for reasoning a reader needs, such as how RFC 3986 splits the input. In prose, `§2.1` means a section of the pinned document; name RFC 3986 sections as such.
+4. Write `rule` as a short phrase saying what the case tests. Use `note` for reasoning a reader needs, such as how RFC 3986 splits the input. In prose, `§2.1` means a section of the pinned document; name the document for any other section, such as RFC 3986 §3.
 
 The [schema](schema/vectors.schema.json) defines every field, and [Read the manifest](docs/integration.md#read-the-manifest) explains how adapters use them.
 
 ### Case IDs and changes to existing cases
 
-- IDs are `V-SID-NNN` in the `spiffe-id` group. Cases are numbered in blocks by topic, for example V-SID-040 to V-SID-043 for queries and fragments. Use the next free number in the block your case belongs to, or start a new block.
+- IDs are `V-SID-NNN` in the `spiffe-id` group and `V-XSVID-NNN` in the `x509-svid` group. Cases are numbered in blocks by topic, for example V-SID-040 to V-SID-043 for queries and fragments. Use the next free number in the block your case belongs to, or start a new block.
 - IDs are never reused, including those of retired cases.
 - A case's `input` and `operation` never change. A different input or operation is a new case with a new ID.
 - A case is never deleted. To withdraw one, set `retired` to the reason; it stays in the manifest so its ID isn't reused.
@@ -36,6 +37,18 @@ Keep the manifest ASCII JSON with two-space indentation, as Python's `json.dumps
 
 Add a line to the CHANGELOG for anything a consumer would notice, naming the cases.
 
+### Regenerate `x509-svid.json`
+
+`vectors/x509-svid.json` is generated. Don't edit it: change `tools/generate_x509_svid.py`, regenerate the manifest and update `SHA256SUMS`. The generator needs `cryptography==51.0.1`, the version CI uses to regenerate the manifest and compare it byte for byte:
+
+```bash
+python3 -m pip install "cryptography==51.0.1"
+python3 tools/generate_x509_svid.py
+(cd vectors && sha256sum *.json > SHA256SUMS)
+```
+
+A new certificate differs from the conforming leaf, V-XSVID-001, only in what its case tests, and its chain passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. The generator derives its private keys from fixed labels, so anyone can compute them, and the manifest contains the leaf's. Never trust them outside a test.
+
 ## Checking locally
 
 The checker needs Python 3.10 or newer, git, `jsonschema==4.26.0` and a clone of [spiffe/spiffe](https://github.com/spiffe/spiffe) that contains the pinned commit. Run these from the repository root:
@@ -47,7 +60,7 @@ python3 -m unittest discover -s tools
 python3 tools/check.py --spiffe-repo ../spiffe --since-release
 ```
 
-`check.py` validates each manifest against the schema, checks every quote against the pinned document and the digests in `SHA256SUMS`, and compares the cases with a release tag. Its docstring describes every check. CI runs the same commands.
+`check.py` validates each manifest against the schema, checks every quote against the pinned document and the digests in `SHA256SUMS`, and compares the cases with a release tag. Its docstring describes every check. CI runs the same commands, and also [regenerates `x509-svid.json`](#regenerate-x509-svidjson).
 
 `--since-release` compares with the highest release tag reachable from the parent of `HEAD`, and prints `Comparing with <tag>, the previous release.` If it finds none, for example in a clone without tags, it prints `No release tag before HEAD; checking without a comparison.` and the comparison doesn't run. Check that line. When it doesn't name the release you mean, for example because your changes are uncommitted on a checkout of the latest tag, name the tag instead:
 
