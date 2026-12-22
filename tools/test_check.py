@@ -347,6 +347,21 @@ class CheckTestCase(unittest.TestCase):
             "token": "a.b.c", "audience": "reports", "trust_domain": "example.org",
             "jwt_authorities": {"keys": [key]}, **input})
 
+    def add_jwt_bundles_case(self, jwk=None):
+        """Add a rejected validate_jwt_with_bundles case with the given JWK
+        parameters. The second trust domain's bundle has no keys."""
+        key = {"kty": "EC", "use": "jwt-svid", "kid": "key-1", "crv": "P-256",
+               "x": "A" * 43, "y": "A" * 43, **(jwk or {})}
+        self.add_rejected_case("validate_jwt_with_bundles", {
+            "token": "a.b.c", "audience": "reports",
+            "bundles": {"example.org": {"keys": [key]}, "example.com": {"keys": []}}})
+
+    def add_x509_bundles_case(self):
+        """Add a rejected validate_x509_with_bundles case."""
+        self.add_rejected_case("validate_x509_with_bundles", {
+            "chain": [b64(b"leaf")], "private_key": b64(b"key"),
+            "bundles": {"example.org": [b64(b"authority")], "example.com": [b64(b"other")]}})
+
     def run_check(self, *args, spiffe_repo=None):
         argv = ["--root", self.root, "--spiffe-repo", spiffe_repo or SPEC_REPO, *args]
         out = io.StringIO()
@@ -724,11 +739,65 @@ class OperationContractTest(CheckTestCase):
                 self.add_jwt_svid_case(jwk)
                 self.assertFails("V-TST-020: input/jwt_authorities/keys/0")
 
+    def test_validate_with_bundles_passes(self):
+        for add_case in (self.add_jwt_bundles_case, self.add_x509_bundles_case):
+            with self.subTest(add_case.__name__):
+                self.setUp()
+                add_case()
+                self.assertPasses()
+
+    def assert_input_rules_apply(self, forms):
+        """Check that each (change to the input, message) fails for V-TST-020."""
+        valid = self.manifest()
+        for label, (change, message) in forms.items():
+            with self.subTest(label):
+                self.write_manifest("sample", valid)
+                self.edit_case("V-TST-020", lambda c: change(c["input"]))
+                self.assertFails("V-TST-020", message)
+
+    def test_validate_jwt_with_bundles_input_rules_apply(self):
+        self.add_jwt_bundles_case()
+        self.assert_input_rules_apply({
+            "no audience": (lambda i: i.pop("audience"), "'audience' is a required"),
+            "no bundles": (lambda i: i.pop("bundles"), "'bundles' is a required"),
+            "unknown key": (lambda i: i.__setitem__("trust_domain", "example.org"),
+                            "'trust_domain' was unexpected"),
+            "empty bundles": (lambda i: i.__setitem__("bundles", {}), "input/bundles"),
+            "unnamed trust domain": (lambda i: i["bundles"].__setitem__("", {"keys": []}),
+                                     "input/bundles"),
+            "bundle without keys member": (lambda i: i["bundles"].__setitem__("example.com", {}),
+                                           "input/bundles/example.com"),
+            "bundle as a list": (lambda i: i["bundles"].__setitem__("example.com", []),
+                                 "input/bundles/example.com"),
+        })
+
+    def test_validate_jwt_with_bundles_authority_rules_apply(self):
+        self.add_jwt_bundles_case({"d": "A" * 43})
+        self.assertFails("V-TST-020: input/bundles/example.org/keys/0")
+
+    def test_validate_x509_with_bundles_input_rules_apply(self):
+        self.add_x509_bundles_case()
+        self.assert_input_rules_apply({
+            "no key": (lambda i: i.pop("private_key"), "'private_key' is a required"),
+            "no bundles": (lambda i: i.pop("bundles"), "'bundles' is a required"),
+            "unknown key": (lambda i: i.__setitem__("trust_domain", "example.org"),
+                            "'trust_domain' was unexpected"),
+            "empty chain": (lambda i: i.__setitem__("chain", []), "input/chain"),
+            "empty bundles": (lambda i: i.__setitem__("bundles", {}), "input/bundles"),
+            "unnamed trust domain": (lambda i: i["bundles"].__setitem__("", [b64(b"x")]),
+                                     "input/bundles"),
+            "bundle without authorities": (lambda i: i["bundles"].__setitem__("example.com", []),
+                                           "input/bundles/example.com"),
+            "authority not base64": (lambda i: i["bundles"].__setitem__("example.com", ["TUl"]),
+                                     "input/bundles/example.com/0"),
+        })
+
     def test_svid_accept_fails(self):
         def accept(c):
             del c["error_category"]
             c.update(expected="accept", value={"spiffe_id": "spiffe://example.org/workload"})
-        for add_case in (self.add_svid_case, self.add_jwt_svid_case):
+        for add_case in (self.add_svid_case, self.add_jwt_svid_case,
+                         self.add_jwt_bundles_case, self.add_x509_bundles_case):
             with self.subTest(add_case.__name__):
                 self.setUp()
                 add_case()

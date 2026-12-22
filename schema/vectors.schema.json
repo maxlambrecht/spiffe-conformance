@@ -107,7 +107,7 @@
           "type": "string"
         },
         "input": {
-          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`, and an object for `validate_svid` and `validate_jwt_svid`.",
+          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`, and an object for the other operations.",
           "type": ["string", "object"]
         },
         "input_bytes": {
@@ -280,6 +280,86 @@
                         "minItems": 1,
                         "items": { "$ref": "#/$defs/p256_jwk" }
                       }
+                    }
+                  }
+                }
+              },
+              "value": false
+            }
+          }
+        },
+        {
+          "description": "Contract of `validate_jwt_with_bundles`: the input is an object with exactly `token`, `audience` and `bundles`. No case expects `accept`, so `value` is never present; its contract comes with the first case that does.",
+          "if": { "required": ["operation"], "properties": { "operation": { "const": "validate_jwt_with_bundles" } } },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": ["token", "audience", "bundles"],
+                "additionalProperties": false,
+                "properties": {
+                  "token": {
+                    "description": "The token exactly as received.",
+                    "type": "string"
+                  },
+                  "audience": {
+                    "description": "The one value the validator identifies with.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "bundles": {
+                    "description": "The JWT bundles the validator got: the name of each trust domain, mapped to its JWT authorities as a JWK Set (RFC 7517 section 5).",
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": { "minLength": 1 },
+                    "additionalProperties": {
+                      "type": "object",
+                      "required": ["keys"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "keys": {
+                          "description": "The authorities, each as the JWK of a P-256 public key. It may be empty.",
+                          "type": "array",
+                          "items": { "$ref": "#/$defs/p256_jwk" }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "value": false
+            }
+          }
+        },
+        {
+          "description": "Contract of `validate_x509_with_bundles`: the input is an object with exactly `chain`, `private_key` and `bundles`. No case expects `accept`, so `value` is never present; its contract comes with the first case that does.",
+          "if": { "required": ["operation"], "properties": { "operation": { "const": "validate_x509_with_bundles" } } },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": ["chain", "private_key", "bundles"],
+                "additionalProperties": false,
+                "properties": {
+                  "chain": {
+                    "description": "The certificates the peer presents, leaf first, each as the base64 of its DER encoding.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/base64" }
+                  },
+                  "private_key": {
+                    "description": "The leaf's private key, as the base64 of an unencrypted DER PKCS #8 structure. It is a public test key, for adapters that have to present the chain in a handshake.",
+                    "$ref": "#/$defs/base64"
+                  },
+                  "bundles": {
+                    "description": "The X.509 bundles the validator got: the name of each trust domain, mapped to its X.509 authorities, each as the base64 of a DER certificate.",
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": { "minLength": 1 },
+                    "additionalProperties": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": { "$ref": "#/$defs/base64" }
                     }
                   }
                 }

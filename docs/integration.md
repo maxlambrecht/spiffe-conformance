@@ -2,7 +2,7 @@
 
 This guide is for writing the adapter that runs spiffe-conformance cases against a SPIFFE implementation, in any language and test framework. It applies to corpus `v0.4.0` and manifest `format_version` 1.
 
-Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line.
+Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line. The `bundle-selection` group isn't in a tag yet.
 
 The adapter does four things: it checks the vendored manifest, decides how to treat each case, runs the cases it can, and fails CI only when results change against a list you keep. The [adapter outline](#adapter-outline) at the end puts these together.
 
@@ -70,15 +70,22 @@ The `jwt-svid` group also has one, described in [The `jwt-svid` group](#the-jwt-
 | --- | --- | --- |
 | `validate_jwt_svid` | a token, the validator's audience and the trust domain's JWT authorities | none: no case expects `accept` |
 
+The `bundle-selection` group has two, described in [The `bundle-selection` group](#the-bundle-selection-group):
+
+| Operation | Input | `value` on accept |
+| --- | --- | --- |
+| `validate_jwt_with_bundles` | a token, the validator's audience and the JWT bundles of several trust domains | none: no case expects `accept` |
+| `validate_x509_with_bundles` | a peer's certificate chain and the X.509 bundles of several trust domains | none: no case expects `accept` |
+
 Case fields:
 
 - `id`: stable for the life of the case, and never reused.
-- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. For `validate_svid` and `validate_jwt_svid`, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group) and [The `jwt-svid` group](#the-jwt-svid-group).
+- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. In the other groups, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group), [The `jwt-svid` group](#the-jwt-svid-group) and [The `bundle-selection` group](#the-bundle-selection-group).
 - `input_bytes`: the UTF-8 length of `input`, given where the length is what the case tests. It is informative; you don't need to check it.
 - `expected`: `accept` or `reject` for a scored case, `null` for an unscored one.
 - `value`: present when `expected` is `accept`; what the operation must return.
 - `error_category`: present when `expected` is `reject`; the rules the input breaks. It is informative. The specification defines no error kinds, so never compare it with your implementation's errors.
-- `basis`: the keyword (MUST, SHOULD or MAY, as `mandatory`, `recommended` or `optional`) of the requirement the case concerns. The SPIFFE-ID, X509-SVID and JWT-SVID documents don't incorporate BCP 14 (RFC 2119 and RFC 8174), so the keywords are read in their usual sense. `basis` doesn't change how a case is run or classified.
+- `basis`: the keyword (MUST, SHOULD or MAY, as `mandatory`, `recommended` or `optional`) of the requirement the case concerns. The SPIFFE-ID, X509-SVID, JWT-SVID and SPIFFE Workload API documents don't incorporate BCP 14 (RFC 2119 and RFC 8174), so the keywords are read in their usual sense. The X.509 cases of the `bundle-selection` group are `mandatory` because §4.6 says that its approach "is required", without the word MUST. `basis` doesn't change how a case is run or classified.
 - `clauses`: verbatim quotes from the pinned document, each with its section.
 - `rule`: a short summary of what the case tests.
 - `note`: context for reading or running the case. It never changes the expected outcome.
@@ -132,11 +139,50 @@ A rejection counts only if it comes from the implementation's validation of the 
 - If the implementation also takes an authorization policy, allow any SPIFFE ID in these tests.
 - Turn replay protection off, or run each case, the setup check included, without state from earlier ones. Several tokens carry V-JSVID-001's signature, so a validator that has seen it could reject them as replays.
 
+## The `bundle-selection` group
+
+A validator that holds the bundles of several trust domains authenticates an SVID with the bundle of the SVID's own trust domain, as SPIFFE Workload API §4.6 and §6.3 describe. The group has an operation for each kind of SVID, and you can declare either or both:
+
+- `validate_jwt_with_bundles`: `token` and `audience` are as in [the `jwt-svid` group](#the-jwt-svid-group). `bundles` maps the name of each trust domain to its JWT authorities, as a JWK Set.
+- `validate_x509_with_bundles`: `chain` and `private_key` are as in [the `x509-svid` group](#the-x509-svid-group). `bundles` maps the name of each trust domain to a list of its X.509 authorities, in the same encoding as `chain`.
+
+In the scored cases, the SVID verifies only with another trust domain's bundle. In some of them, its own trust domain has no bundle. There are no cases about the SPIFFE bundle format, bundle updates or a key shared by two trust domains. As in the other SVID groups, every scored case expects a rejection, no case has a `value`, the adapter doesn't need to control the clock, and it runs a [setup check](#check-the-setup-first) first.
+
+### Leave the choice of bundle to the implementation
+
+Give the implementation every bundle of the case, each with its trust domain, in the form it takes: the Workload API, for example, identifies the trust domain by its SPIFFE ID. The adapter must not choose the bundle, or skip a case because no bundle matches: the case would then test the adapter.
+
+An API that takes only keys or root certificates, without their trust domain, doesn't perform these operations, because its caller chooses the bundle. Leave the operation undeclared for it.
+
+If the implementation takes one bundle per call, call it once with each bundle and its trust domain. Turn replay protection off, or carry no state over from one call to the next: the calls of a case present the same token, so a validator that remembers it could reject the later ones as replays. When all the calls have ended, combine their results into the case's one outcome:
+
+1. `error` if any call ends in an error;
+2. otherwise, accepted if any call accepts;
+3. otherwise, rejected.
+
+### What counts as a rejection
+
+The rules of the [`x509-svid`](#count-only-rejections-by-the-validation) and [`jwt-svid`](#the-jwt-svid-group) groups apply, including those on handshakes, authorization policies and replay protection, except that:
+
+- a documented result that says there is no bundle for the SVID's trust domain is a rejection;
+- the bundles are part of the operation's input, so if the implementation refuses to load one, the outcome is `error`, not a rejection or a test-infrastructure failure. V-BNDL-014 has a JWK Set with an empty `keys` array, which SPIFFE Trust Domain and Bundle §4.1.3 allows in a SPIFFE bundle.
+
+An implementation can reject a case for another reason than the trust domain, such as an unknown `kid` in V-BNDL-010. That passes the case, so a pass doesn't show how the implementation chose the bundle.
+
 ## Check the setup first
 
-An adapter or an implementation that refuses every input would pass every scored case of the `x509-svid` and `jwt-svid` groups. Before the scored cases of either group, run its setup case once: V-XSVID-001, the conforming leaf, or V-JSVID-001, the conforming token. These are the only exceptions to not running unscored cases. The setup case stays unscored, and is counted as unscored.
+An adapter or an implementation that refuses every input would pass every scored case of a group that expects only rejections. Before the scored cases of these groups, run the setup cases of each operation you declare, once each:
 
-If the outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept the setup case. If your validator is stricter on purpose, configure it to accept the setup case for these tests. Until it does, it can't use the group.
+| Operation | Setup cases |
+| --- | --- |
+| `validate_svid` | V-XSVID-001, the conforming leaf |
+| `validate_jwt_svid` | V-JSVID-001, the conforming token |
+| `validate_jwt_with_bundles` | V-BNDL-001 and V-BNDL-002, a token for each trust domain |
+| `validate_x509_with_bundles` | V-BNDL-050 and V-BNDL-051, a leaf for each trust domain |
+
+The operations of the `bundle-selection` group need both of theirs: with only one, an adapter that failed to load the other bundle would pass cases for the wrong reason. The setup cases are the only exceptions to not running unscored cases. They stay unscored, and are counted as unscored.
+
+If any outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept a setup case. If your validator is stricter on purpose, configure it to accept the setup cases for these tests. Until it does, don't declare the operation.
 
 ## Classify each case
 
@@ -144,7 +190,7 @@ Every case ends up in exactly one class. Apply these rules in order and stop at 
 
 1. The case has `retired`: skip it. It isn't counted anywhere.
 2. Your adapter doesn't declare the case's operation: the case is **unsupported**. Don't run it.
-3. `expected` is `null`: the case is **unscored**. Don't run it. The exceptions are V-XSVID-001 and V-JSVID-001, which an adapter for their group runs once as a [setup check](#check-the-setup-first); they are still unscored.
+3. `expected` is `null`: the case is **unscored**. Don't run it. The exceptions are the setup cases, which an adapter runs once as a [setup check](#check-the-setup-first); they are still unscored.
 4. Otherwise, run it. The case is scored, and the result is one of:
    - **passed**: the outcome matches `expected`, as defined in [Outcomes](#outcomes);
    - **known failure**: it doesn't match, and your [known-failure list](#known-failures) has the case with the same observed outcome;
@@ -156,7 +202,7 @@ For example, V-SID-110 runs `parse_trust_domain` on `Example.org` with `expected
 
 ## Outcomes
 
-Running a case calls the implementation's operation once, and gives one observed outcome:
+Running a case calls the implementation's operation once, except for implementations that take [one bundle per call](#leave-the-choice-of-bundle-to-the-implementation), and gives one observed outcome:
 
 - **accepted**: the operation succeeded. Build `value` from what it returned, if the operation defines one.
 - **rejected**: the implementation's documented result for invalid input: an error value, a specific exception type or a status code. Nothing else is a rejection.
@@ -193,7 +239,7 @@ The adapter fails the test run when any of these is true:
 
 - the vendored manifest fails [verification](#verify-the-vendored-manifest): its digest doesn't match, or `format_version` isn't `1`. The run stops before any case runs;
 - a declared operation isn't a key of the manifest's `operations`. The run stops before any case runs;
-- in the `x509-svid` or `jwt-svid` group, the [setup check](#check-the-setup-first) fails: V-XSVID-001 or V-JSVID-001 isn't accepted. The run stops before any scored case runs;
+- the [setup check](#check-the-setup-first) fails: a setup case of a declared operation isn't accepted. The run stops before any scored case runs;
 - the run executes no scored case;
 - the adapter or the test infrastructure fails, rather than the implementation: see [Outcomes](#outcomes);
 - a scored case is an unexpected failure;
@@ -289,7 +335,7 @@ manifest = parse_json(bytes)
 require manifest.format_version == 1
 for op in OPERATIONS:
     require op in manifest.operations
-# An adapter for x509-svid or jwt-svid runs its setup check here: V-XSVID-001 or V-JSVID-001 must be accepted.
+# An adapter for a group with setup cases runs its setup check here: each of them must be accepted.
 
 live = { case.id: case for case in manifest.cases if "retired" not in case }
 regressions = []
