@@ -10,7 +10,7 @@ This is an independent project. It isn't part of, or endorsed by, the SPIFFE pro
 | --- | --- | --- | --- |
 | `spiffe-id` | [SPIFFE-ID §2](https://github.com/spiffe/spiffe/blob/14c9d4ff5094a8a6bd1613136bba3d4e46a799f7/standards/SPIFFE-ID.md#2-spiffe-identity): SPIFFE ID and trust domain name syntax and length | `parse_id`, `parse_trust_domain` | 59: 55 scored, 4 unscored |
 | `x509-svid` | [X509-SVID §5](https://github.com/spiffe/spiffe/blob/14c9d4ff5094a8a6bd1613136bba3d4e46a799f7/standards/X509-SVID.md#5-validation): the rules for the leaf certificate when a validator authenticates a peer. [Out of scope](docs/integration.md#the-x509-svid-group): path validation, SPIFFE ID syntax and handshake behavior | `validate_svid` | 26: 14 scored, all expecting a rejection, and 12 unscored |
-| `jwt-svid`, not in a tag yet | [JWT-SVID §2 to §5](https://github.com/spiffe/spiffe/blob/14c9d4ff5094a8a6bd1613136bba3d4e46a799f7/standards/JWT-SVID.md#4-token-signing-and-validation): what a validator rejects when it validates a token for an audience. [Out of scope](docs/integration.md#the-jwt-svid-group): choosing the trust domain's keys, clock leeway and replay protection | `validate_jwt_svid` | 34: 25 scored, all expecting a rejection, and 9 unscored |
+| `jwt-svid` | [JWT-SVID §2 to §5](https://github.com/spiffe/spiffe/blob/14c9d4ff5094a8a6bd1613136bba3d4e46a799f7/standards/JWT-SVID.md#4-token-signing-and-validation): what a validator rejects when it validates a token for an audience. [Out of scope](docs/integration.md#the-jwt-svid-group): choosing the trust domain's keys, clock leeway and replay protection | `validate_jwt_svid` | 34: 25 scored, all expecting a rejection, and 9 unscored |
 
 Each group is one JSON manifest in [`vectors/`](vectors). Here is a case from `vectors/spiffe-id.json`, abbreviated to the first of its two clauses:
 
@@ -41,7 +41,7 @@ Each group is one JSON manifest in [`vectors/`](vectors). Here is a case from `v
 1. Fetch a manifest, here `spiffe-id.json`, and `SHA256SUMS` from a tag into a new directory, and check the manifest's digest. The commands stop at the first failure, so a failed download can't leave older files that pass the check:
 
    ```bash
-   tag=v0.3.0
+   tag=v0.4.0
    base="https://raw.githubusercontent.com/maxlambrecht/spiffe-conformance/$tag/vectors"
    mkdir "spiffe-conformance-$tag" && cd "spiffe-conformance-$tag" &&
      curl -fsSLO "$base/spiffe-id.json" &&
