@@ -25,10 +25,12 @@ jobs:
       - name: Check manifests
         # Compares with the previous vMAJOR.MINOR.PATCH release, when there is one.
         run: python3 tools/check.py --spiffe-repo "$RUNNER_TEMP/spiffe" --since-release
-      - name: Regenerate the X.509-SVID manifest
+      - name: Regenerate the SVID manifests
         # The bytes depend on the version of cryptography, so it is pinned.
         run: |
           python3 -m venv "$RUNNER_TEMP/generator"
           "$RUNNER_TEMP/generator/bin/pip" install --quiet "cryptography==51.0.1"
           "$RUNNER_TEMP/generator/bin/python" tools/generate_x509_svid.py "$RUNNER_TEMP/x509-svid.json"
           cmp "$RUNNER_TEMP/x509-svid.json" vectors/x509-svid.json
+          "$RUNNER_TEMP/generator/bin/python" tools/generate_jwt_svid.py "$RUNNER_TEMP/jwt-svid.json"
+          cmp "$RUNNER_TEMP/jwt-svid.json" vectors/jwt-svid.json

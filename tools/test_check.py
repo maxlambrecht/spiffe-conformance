@@ -316,16 +316,14 @@ class CheckTestCase(unittest.TestCase):
             })
         self.edit(add)
 
-    def add_svid_case(self, **input):
-        """Add a rejected validate_svid case, V-TST-020, with the given input fields."""
+    def add_rejected_case(self, operation, input):
+        """Add a rejected case, V-TST-020, for an operation with object inputs."""
         def add(m):
-            m["operations"]["validate_svid"] = "Input: a chain."
+            m["operations"][operation] = "Input: an object."
             m["cases"].append({
                 "id": "V-TST-020",
-                "operation": "validate_svid",
-                "input": {"chain": [b64(b"leaf")], "private_key": b64(b"key"),
-                          "trust_domain": "example.org", "authorities": [b64(b"authority")],
-                          **input},
+                "operation": operation,
+                "input": input,
                 "expected": "reject",
                 "error_category": ["scheme"],
                 "basis": "mandatory",
@@ -333,6 +331,21 @@ class CheckTestCase(unittest.TestCase):
                 "rule": "invalid SVID",
             })
         self.edit(add)
+
+    def add_svid_case(self, **input):
+        """Add a rejected validate_svid case with the given input fields."""
+        self.add_rejected_case("validate_svid", {
+            "chain": [b64(b"leaf")], "private_key": b64(b"key"),
+            "trust_domain": "example.org", "authorities": [b64(b"authority")], **input})
+
+    def add_jwt_svid_case(self, jwk=None, **input):
+        """Add a rejected validate_jwt_svid case with the given input fields and
+        JWK parameters."""
+        key = {"kty": "EC", "use": "jwt-svid", "kid": "key-1", "crv": "P-256",
+               "x": "A" * 43, "y": "A" * 43, **(jwk or {})}
+        self.add_rejected_case("validate_jwt_svid", {
+            "token": "a.b.c", "audience": "reports", "trust_domain": "example.org",
+            "jwt_authorities": {"keys": [key]}, **input})
 
     def run_check(self, *args, spiffe_repo=None):
         argv = ["--root", self.root, "--spiffe-repo", spiffe_repo or SPEC_REPO, *args]
@@ -667,15 +680,62 @@ class OperationContractTest(CheckTestCase):
                 self.add_svid_case(private_key=text)
                 self.assertFails("V-TST-020: input/private_key")
 
-    def test_validate_svid_accept_fails(self):
+    def test_validate_jwt_svid_passes(self):
+        # A token can hold anything a validator can receive.
+        for token in ("a.b.c", "", "a.b.c\n", '{"payload":"b"}', "a.b.\u00e9"):
+            with self.subTest(token):
+                self.setUp()
+                self.add_jwt_svid_case(token=token)
+                self.assertPasses()
+
+    def test_validate_jwt_svid_input_rules_apply(self):
+        self.add_jwt_svid_case()
+        forms = {
+            "string": (lambda c: c.__setitem__("input", "a.b.c"), "is not of type 'object'"),
+            "no audience": (lambda c: c["input"].pop("audience"), "'audience' is a required"),
+            "audience list": (lambda c: c["input"].__setitem__("audience", ["reports"]),
+                              "input/audience"),
+            "unknown key": (lambda c: c["input"].__setitem__("x", "y"), "'x' was unexpected"),
+            "no authorities": (lambda c: c["input"]["jwt_authorities"].__setitem__("keys", []),
+                               "input/jwt_authorities/keys"),
+        }
+        valid = self.manifest()
+        for label, (change, message) in forms.items():
+            with self.subTest(label):
+                self.write_manifest("sample", valid)
+                self.edit_case("V-TST-020", change)
+                self.assertFails("V-TST-020", message)
+
+    def test_validate_jwt_svid_authority_rules_apply(self):
+        forms = {
+            "other use": {"use": "x509-svid"},
+            "other curve": {"crv": "P-384"},
+            "empty kid": {"kid": ""},
+            "private key": {"d": "A" * 43},
+            "short x": {"x": "A" * 42},
+            "padded x": {"x": "A" * 43 + "="},
+            "base64 y": {"y": "+" + "A" * 42},
+            "trailing bits in y": {"y": "A" * 42 + "B"},
+            "line feed after y": {"y": "A" * 43 + "\n"},
+        }
+        for label, jwk in forms.items():
+            with self.subTest(label):
+                self.setUp()
+                self.add_jwt_svid_case(jwk)
+                self.assertFails("V-TST-020: input/jwt_authorities/keys/0")
+
+    def test_svid_accept_fails(self):
         def accept(c):
             del c["error_category"]
             c.update(expected="accept", value={"spiffe_id": "spiffe://example.org/workload"})
-        self.add_svid_case()
-        self.edit_case("V-TST-020", accept)
-        self.assertFails("V-TST-020", "False schema does not allow")
-        self.edit_case("V-TST-020", lambda c: c.pop("value"))
-        self.assertFails("V-TST-020", "'value' is a required property")
+        for add_case in (self.add_svid_case, self.add_jwt_svid_case):
+            with self.subTest(add_case.__name__):
+                self.setUp()
+                add_case()
+                self.edit_case("V-TST-020", accept)
+                self.assertFails("V-TST-020", "False schema does not allow")
+                self.edit_case("V-TST-020", lambda c: c.pop("value"))
+                self.assertFails("V-TST-020", "'value' is a required property")
 
     def test_parse_trust_domain_value_without_trust_domain_fails(self):
         self.edit_case("V-TST-006", lambda c: c.__setitem__("value", {}))

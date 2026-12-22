@@ -107,7 +107,7 @@
           "type": "string"
         },
         "input": {
-          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`, and an object for `validate_svid`.",
+          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`, and an object for `validate_svid` and `validate_jwt_svid`.",
           "type": ["string", "object"]
         },
         "input_bytes": {
@@ -243,8 +243,72 @@
               "value": false
             }
           }
+        },
+        {
+          "description": "Contract of `validate_jwt_svid`: the input is an object with exactly `token`, `audience`, `trust_domain` and `jwt_authorities`. No case expects `accept`, so `value` is never present; its contract comes with the first case that does.",
+          "if": { "required": ["operation"], "properties": { "operation": { "const": "validate_jwt_svid" } } },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": ["token", "audience", "trust_domain", "jwt_authorities"],
+                "additionalProperties": false,
+                "properties": {
+                  "token": {
+                    "description": "The token exactly as received. It may hold characters that no JWT can have.",
+                    "type": "string"
+                  },
+                  "audience": {
+                    "description": "The one value the validator identifies with.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "trust_domain": {
+                    "description": "The name of the trust domain `jwt_authorities` belong to.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "jwt_authorities": {
+                    "description": "The trust domain's JWT authorities, as a JWK Set (RFC 7517 section 5).",
+                    "type": "object",
+                    "required": ["keys"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "keys": {
+                        "description": "The authorities, each as the JWK of a P-256 public key.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": { "$ref": "#/$defs/p256_jwk" }
+                      }
+                    }
+                  }
+                }
+              },
+              "value": false
+            }
+          }
         }
       ]
+    },
+    "p256_jwk": {
+      "description": "A P-256 public key as a JWK (RFC 7517 and RFC 7518 section 6.2.1), with the parameters JWT-SVID section 6.1 requires.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kty", "use", "kid", "crv", "x", "y"],
+      "properties": {
+        "kty": { "description": "The key type.", "const": "EC" },
+        "use": { "description": "The value that marks a JWT-SVID signing key.", "const": "jwt-svid" },
+        "kid": { "description": "The key ID.", "type": "string", "minLength": 1 },
+        "crv": { "description": "The curve.", "const": "P-256" },
+        "x": { "description": "The x coordinate.", "$ref": "#/$defs/base64url_32" },
+        "y": { "description": "The y coordinate.", "$ref": "#/$defs/base64url_32" }
+      }
+    },
+    "base64url_32": {
+      "description": "32 bytes in base64url without padding (RFC 7515 section 2).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+      "not": { "pattern": "[\\r\\n]" }
     },
     "base64": {
       "description": "Bytes in base64 (RFC 4648 section 4), with padding and without line breaks.",
