@@ -107,7 +107,7 @@
           "type": "string"
         },
         "input": {
-          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`.",
+          "description": "The input to the operation. A string for `parse_id` and `parse_trust_domain`, and an object for `validate_svid`.",
           "type": ["string", "object"]
         },
         "input_bytes": {
@@ -206,8 +206,52 @@
               }
             }
           }
+        },
+        {
+          "description": "Contract of `validate_svid`: the input is an object with exactly `chain`, `private_key`, `trust_domain` and `authorities`. No case expects `accept`, so `value` is never present; its contract comes with the first case that does.",
+          "if": { "required": ["operation"], "properties": { "operation": { "const": "validate_svid" } } },
+          "then": {
+            "properties": {
+              "input": {
+                "type": "object",
+                "required": ["chain", "private_key", "trust_domain", "authorities"],
+                "additionalProperties": false,
+                "properties": {
+                  "chain": {
+                    "description": "The certificates the peer presents, leaf first, each as the base64 of its DER encoding.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/base64" }
+                  },
+                  "private_key": {
+                    "description": "The leaf's private key, as the base64 of an unencrypted DER PKCS #8 structure. It is a public test key, for adapters that have to present the chain in a handshake.",
+                    "$ref": "#/$defs/base64"
+                  },
+                  "trust_domain": {
+                    "description": "The name of the trust domain `authorities` belong to.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "authorities": {
+                    "description": "The trust domain's X.509 authorities, each as the base64 of a DER certificate.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/base64" }
+                  }
+                }
+              },
+              "value": false
+            }
+          }
         }
       ]
+    },
+    "base64": {
+      "description": "Bytes in base64 (RFC 4648 section 4), with padding and without line breaks.",
+      "type": "string",
+      "minLength": 4,
+      "pattern": "^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+      "not": { "pattern": "[\\r\\n]" }
     }
   }
 }

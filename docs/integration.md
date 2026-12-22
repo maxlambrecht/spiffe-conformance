@@ -2,6 +2,8 @@
 
 This guide is for writing the adapter that runs spiffe-conformance cases against a SPIFFE implementation, in any language and test framework. It applies to corpus `v0.2.0` and manifest `format_version` 1.
 
+Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line. The `x509-svid` group isn't in a tag yet.
+
 The adapter does four things: it checks the vendored manifest, decides how to treat each case, runs the cases it can, and fails CI only when results change against a list you keep. The [adapter outline](#adapter-outline) at the end puts these together.
 
 ## Pin a tag
@@ -23,10 +25,11 @@ Copy the digest from `SHA256SUMS` at your tag into the adapter. Only the shell c
 
 The digest check protects against a copy that drifted from the tag: edited, re-encoded, taken from another tag or another file. It doesn't establish where the copy came from, because `SHA256SUMS` comes from the same place. What you trust is the tag you fetched from on GitHub; the digest keeps your copy equal to it.
 
-To check a copy from a shell, run this in the directory that holds the manifest and `SHA256SUMS`. It fails when either file is missing, when `SHA256SUMS` has no line for the manifest and when the digest doesn't match, with GNU coreutils and on macOS, and it doesn't rely on `pipefail`. Where `sha256sum` isn't available, `shasum -a 256 -c -` works the same way.
+To check a copy from a shell, set `group` to the manifest's group and run this in the directory that holds the manifest and `SHA256SUMS`. Run it for each manifest you vendor. It fails when either file is missing, when `SHA256SUMS` has no line for the manifest and when the digest doesn't match, with GNU coreutils and on macOS, and it doesn't rely on `pipefail`. Where `sha256sum` isn't available, `shasum -a 256 -c -` works the same way.
 
 ```bash
-sum=$(grep -E '^[0-9a-f]{64}  spiffe-id\.json$' SHA256SUMS) && printf '%s\n' "$sum" | sha256sum -c -
+group=spiffe-id
+sum=$(grep -E "^[0-9a-f]{64}  $group\.json\$" SHA256SUMS) && printf '%s\n' "$sum" | sha256sum -c -
 ```
 
 ## Version identifiers
@@ -45,7 +48,7 @@ Top level:
 
 - `operations`: the operations the cases use, each with a description of its input and its `value`.
 - `error_categories`: names for the rules a rejected input breaks, each with the clause that states the rule.
-- `spec`: the pinned specification document. In `rule`, `note` and `ambiguity` text, a section number without a document name, such as `§2.1`, is a section of that document. RFC 3986 sections are written as such.
+- `spec`: the pinned specification document. In `rule`, `note` and `ambiguity` text, a section number without a document name, such as `§2.1`, is a section of that document. Sections of other documents are written with their name, such as RFC 3986 §3.
 - `cases`: the vectors, in no meaningful order.
 
 Operations in the `spiffe-id` group:
@@ -55,15 +58,21 @@ Operations in the `spiffe-id` group:
 | `parse_id` | a SPIFFE ID candidate | `trust_domain` and `path`: the authority and path components exactly as they appear in the input. `path` starts with `/`, or is `""` when the ID has no path. |
 | `parse_trust_domain` | a trust domain name candidate | `trust_domain`: the input exactly as given. |
 
+The `x509-svid` group has one operation, described in [The `x509-svid` group](#the-x509-svid-group):
+
+| Operation | Input | `value` on accept |
+| --- | --- | --- |
+| `validate_svid` | a peer's certificate chain and its trust domain's authorities | none: no case expects `accept` |
+
 Case fields:
 
 - `id`: stable for the life of the case, and never reused.
-- `operation` and `input`: what to run. `input` is a JSON string. Every input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes.
+- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. For `validate_svid`, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group).
 - `input_bytes`: the UTF-8 length of `input`, given where the length is what the case tests. It is informative; you don't need to check it.
 - `expected`: `accept` or `reject` for a scored case, `null` for an unscored one.
 - `value`: present when `expected` is `accept`; what the operation must return.
 - `error_category`: present when `expected` is `reject`; the rules the input breaks. It is informative. The specification defines no error kinds, so never compare it with your implementation's errors.
-- `basis`: the keyword (MUST, SHOULD or MAY, as `mandatory`, `recommended` or `optional`) of the requirement the case concerns. SPIFFE-ID doesn't incorporate BCP 14 (RFC 2119 and RFC 8174), so the keywords are read in their usual sense. `basis` doesn't change how a case is run or classified.
+- `basis`: the keyword (MUST, SHOULD or MAY, as `mandatory`, `recommended` or `optional`) of the requirement the case concerns. The SPIFFE-ID and X509-SVID documents don't incorporate BCP 14 (RFC 2119 and RFC 8174), so the keywords are read in their usual sense. `basis` doesn't change how a case is run or classified.
 - `clauses`: verbatim quotes from the pinned document, each with its section.
 - `rule`: a short summary of what the case tests.
 - `note`: context for reading or running the case. It never changes the expected outcome.
@@ -72,13 +81,42 @@ Case fields:
 
 Pass every input to the implementation unmodified. Don't trim it, normalize its case or Unicode form, decode percent-encoding or repair it in any way. Several cases exist to catch exactly that.
 
+## The `x509-svid` group
+
+`validate_svid` authenticates a peer: given the certificate chain the peer presents and the X.509 authorities of its trust domain, it validates the leaf as X509-SVID §5 describes. `input` has:
+
+- `chain`: the peer's certificates, leaf first, each as the base64 of its DER encoding.
+- `trust_domain` and `authorities`: the name of the trust domain, and its X.509 authorities in the same encoding as `chain`. Configure them as the only trusted authorities.
+- `private_key`: the leaf's private key, as the base64 of an unencrypted DER PKCS #8 structure. Use it only if your adapter has to present the chain in a TLS handshake. It is a public test key: never trust it, or the test authority, outside the test.
+
+Decode the base64 and pass the bytes on as they are.
+
+The group covers the leaf certificate rules: the number of URI SANs, the SPIFFE ID's scheme and path, basic constraints, key usage and extended key usage. It has no cases about path validation, SPIFFE ID syntax or handshake behavior. Every chain is one certificate issued by the one authority, and passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. Every certificate is valid from 2020 to the end of 9999, so the adapter doesn't need to control the clock.
+
+Every scored case expects a rejection. The specification says what a validator must ensure, not that it must accept whatever passes, so cases with a certificate that passes every check are unscored. No case has a `value`: compare only the outcome.
+
+### Check the setup first
+
+An adapter or an implementation that refuses every certificate would pass every scored case. Before the scored cases, run V-XSVID-001, the conforming leaf, once. This is the one exception to not running unscored cases. V-XSVID-001 stays unscored, and is counted as unscored.
+
+If the outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept the certificate. If your validator is stricter on purpose, configure it to accept V-XSVID-001 for these tests. Until it does, it can't use this group.
+
+### Count only rejections by the validation
+
+A rejection counts only if it comes from the implementation's validation of the certificate as an X.509-SVID:
+
+- Turn off checks that aren't part of that validation, such as host name verification.
+- If the implementation also takes an authorization policy, allow any SPIFFE ID in these tests. The cases test authentication, not authorization.
+
+If the implementation validates certificates only during a TLS handshake, run one against a test peer that presents `chain` with `private_key`. Use a new connection for each case, with session resumption off, because a resumed session doesn't present the certificate again. A handshake that fails before that validation, for example because the test peer can't load the certificate or the two sides share no protocol version, or after the validation succeeded, isn't a rejection. Classify it by where it failed, as in [Outcomes](#outcomes): `error` inside the implementation's operation, and a test-infrastructure failure outside it.
+
 ## Classify each case
 
 Every case ends up in exactly one class. Apply these rules in order and stop at the first that matches:
 
 1. The case has `retired`: skip it. It isn't counted anywhere.
 2. Your adapter doesn't declare the case's operation: the case is **unsupported**. Don't run it.
-3. `expected` is `null`: the case is **unscored**. Don't run it.
+3. `expected` is `null`: the case is **unscored**. Don't run it. The one exception is V-XSVID-001, which an `x509-svid` adapter runs once as a [setup check](#check-the-setup-first); it is still unscored.
 4. Otherwise, run it. The case is scored, and the result is one of:
    - **passed**: the outcome matches `expected`, as defined in [Outcomes](#outcomes);
    - **known failure**: it doesn't match, and your [known-failure list](#known-failures) has the case with the same observed outcome;
@@ -92,7 +130,7 @@ For example, V-SID-110 runs `parse_trust_domain` on `Example.org` with `expected
 
 Running a case calls the implementation's operation once, and gives one observed outcome:
 
-- **accepted**: the operation succeeded. Build `value` from what it returned.
+- **accepted**: the operation succeeded. Build `value` from what it returned, if the operation defines one.
 - **rejected**: the implementation's documented result for invalid input: an error value, a specific exception type or a status code. Nothing else is a rejection.
 - **error**: anything else that happens inside the implementation's operation: a crash, a panic, an undocumented or unrelated exception, or a timeout. It is never a rejection.
 
@@ -127,6 +165,7 @@ The adapter fails the test run when any of these is true:
 
 - the vendored manifest fails [verification](#verify-the-vendored-manifest): its digest doesn't match, or `format_version` isn't `1`. The run stops before any case runs;
 - a declared operation isn't a key of the manifest's `operations`. The run stops before any case runs;
+- in the `x509-svid` group, the [setup check](#check-the-setup-first) fails: V-XSVID-001 isn't accepted. The run stops before any scored case runs;
 - the run executes no scored case;
 - the adapter or the test infrastructure fails, rather than the implementation: see [Outcomes](#outcomes);
 - a scored case is an unexpected failure;
@@ -164,7 +203,7 @@ The correction keeps the case ID and ships in a tag chosen by the [versioning ru
 ## Upgrade to a new tag
 
 1. Read the [CHANGELOG](../CHANGELOG.md) entries between your tag and the new one.
-2. Vendor the manifests from the new tag, check them as in [Verify the vendored manifest](#verify-the-vendored-manifest), and update the expected digest in the adapter. If `format_version` changed, update the adapter for the new format first.
+2. Vendor the manifests from the new tag, check them as in [Verify the vendored manifest](#verify-the-vendored-manifest), and update the tag recorded next to them, the expected digests in the adapter and the corpus version in its reports. If `format_version` changed, update the adapter for the new format first.
 3. Reconcile the known-failure list with the new manifest: remove or update the entries that no longer match a case you run, as in [What fails CI](#what-fails-ci), and review entries for cases whose expectation or `value` the CHANGELOG says changed.
 4. Run the adapter, then update the list: remove cases that now pass, and add new failures with their issues.
 
@@ -222,6 +261,7 @@ manifest = parse_json(bytes)
 require manifest.format_version == 1
 for op in OPERATIONS:
     require op in manifest.operations
+# An adapter for x509-svid runs its setup check here: V-XSVID-001 must be accepted.
 
 live = { case.id: case for case in manifest.cases if "retired" not in case }
 regressions = []

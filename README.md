@@ -9,6 +9,7 @@ This is an independent project. It isn't part of, or endorsed by, the SPIFFE pro
 | Group | Specification | Operations | Cases |
 | --- | --- | --- | --- |
 | `spiffe-id` | [SPIFFE-ID §2](https://github.com/spiffe/spiffe/blob/14c9d4ff5094a8a6bd1613136bba3d4e46a799f7/standards/SPIFFE-ID.md#2-spiffe-identity): SPIFFE ID and trust domain name syntax and length | `parse_id`, `parse_trust_domain` | 59: 55 scored, 4 unscored |
+| `x509-svid`, not in a tag yet | [X509-SVID §5](https://github.com/spiffe/spiffe/blob/14c9d4ff5094a8a6bd1613136bba3d4e46a799f7/standards/X509-SVID.md#5-validation): the rules for the leaf certificate when a validator authenticates a peer. [Out of scope](docs/integration.md#the-x509-svid-group): path validation, SPIFFE ID syntax and handshake behavior | `validate_svid` | 26: 14 scored, all expecting a rejection, and 12 unscored |
 
 Each group is one JSON manifest in [`vectors/`](vectors). Here is a case from `vectors/spiffe-id.json`, abbreviated to the first of its two clauses:
 
@@ -36,7 +37,7 @@ Each group is one JSON manifest in [`vectors/`](vectors). Here is a case from `v
 
 ## Quick start
 
-1. Fetch the manifest and `SHA256SUMS` from a tag into a new directory, and check the manifest's digest. The commands stop at the first failure, so a failed download can't leave older files that pass the check:
+1. Fetch a manifest, here `spiffe-id.json`, and `SHA256SUMS` from a tag into a new directory, and check the manifest's digest. The commands stop at the first failure, so a failed download can't leave older files that pass the check:
 
    ```bash
    tag=v0.2.0
@@ -50,7 +51,7 @@ Each group is one JSON manifest in [`vectors/`](vectors). Here is a case from `v
 
    Move the files into your test resources. Where `sha256sum` isn't available, use `shasum -a 256 -c -`.
 
-2. Write an adapter that asserts the manifest's digest and `format_version`, then [classifies each case](docs/integration.md#classify-each-case): retired cases are skipped, and cases of operations you don't declare (unsupported) or with `expected: null` (unscored) aren't run. It runs every other case's `input` through your implementation's operation, unmodified, and compares the outcome with `expected` and, on accept, `value`.
+2. Write an adapter that asserts the manifest's digest and `format_version`, then [classifies each case](docs/integration.md#classify-each-case): retired cases are skipped, and cases of operations you don't declare (unsupported) or with `expected: null` (unscored) aren't run, except for one [setup check](docs/integration.md#check-the-setup-first) in the `x509-svid` group. It runs every other case's `input` through your implementation's operation, unmodified, and compares the outcome with `expected` and, on accept, `value`.
 
 3. Keep a list of the cases your implementation is known to fail, each with its failure outcome and a public issue. CI then fails when results change against that list or a declared operation stops working; see [What fails CI](docs/integration.md#what-fails-ci).
 
