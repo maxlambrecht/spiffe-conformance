@@ -9,9 +9,10 @@ A case tests a requirement of the pinned SPIFFE specifications, or of a standard
 - implementation policy and hardening beyond what the specification requires;
 - API conventions, such as error types, messages or how an ID is rendered;
 - in the `spiffe-id` group, rules that depend on where an ID is used, such as SVID validation;
-- in the `x509-svid` group, path validation, SPIFFE ID syntax and handshake behavior;
+- in the `x509-svid` group, path validation (see `x509-path`), SPIFFE ID syntax and handshake behavior;
 - in the `jwt-svid` group, choosing the trust domain's keys, clock leeway and replay protection;
-- in the `bundle-selection` group, the SPIFFE bundle format, bundle updates and keys shared by trust domains.
+- in the `bundle-selection` group, the SPIFFE bundle format, bundle updates and keys shared by trust domains;
+- in the `x509-path` group, DNS name constraints, certificate policies, revocation, alternative paths, limits on algorithms or chain length, and handshake behavior.
 
 ## Writing a case
 
@@ -24,7 +25,7 @@ The [schema](schema/vectors.schema.json) defines every field, and [Read the mani
 
 ### Case IDs and changes to existing cases
 
-- IDs are `V-SID-NNN` in the `spiffe-id` group, `V-XSVID-NNN` in the `x509-svid` group, `V-JSVID-NNN` in the `jwt-svid` group and `V-BNDL-NNN` in the `bundle-selection` group. Cases are numbered in blocks by topic, for example V-SID-040 to V-SID-043 for queries and fragments. Use the next free number in the block your case belongs to, or start a new block.
+- IDs are `V-SID-NNN` in the `spiffe-id` group, `V-XSVID-NNN` in the `x509-svid` group, `V-JSVID-NNN` in the `jwt-svid` group, `V-BNDL-NNN` in the `bundle-selection` group and `V-XPATH-NNN` in the `x509-path` group. Cases are numbered in blocks by topic, for example V-SID-040 to V-SID-043 for queries and fragments. Use the next free number in the block your case belongs to, or start a new block.
 - IDs are never reused, including those of retired cases.
 - A case's `input` and `operation` never change. A different input or operation is a new case with a new ID.
 - A case is never deleted. To withdraw one, set `retired` to the reason; it stays in the manifest so its ID isn't reused.
@@ -48,12 +49,19 @@ python3 -m pip install "cryptography==51.0.1"
 python3 tools/generate_x509_svid.py
 python3 tools/generate_jwt_svid.py
 python3 tools/generate_bundle_selection.py
+python3 tools/generate_x509_path.py
 (cd vectors && sha256sum *.json > SHA256SUMS)
 ```
 
-A new certificate differs from the conforming leaf, V-XSVID-001, only in what its case tests, and its chain passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. A new token differs from the conforming token, V-JSVID-001, only in what its case tests, and has a valid signature unless its case is about `alg`, the signature or the serialization. In the `bundle-selection` group, an SVID passes every other check that its specification requires of a validator, and verifies with an authority in one of its case's bundles. The SPIFFE ID of an X.509 leaf's issuer is in the leaf's trust domain, as X509-SVID §3.2 recommends, except in V-BNDL-060 to V-BNDL-062.
+In the `x509-svid` group, a new certificate differs from the conforming leaf, V-XSVID-001, only in what its case tests, and its chain passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. A new token differs from the conforming token, V-JSVID-001, only in what its case tests, and has a valid signature unless its case is about `alg`, the signature or the serialization. In the `bundle-selection` group, an SVID passes every other check that its specification requires of a validator, and verifies with an authority in one of its case's bundles. The SPIFFE ID of an X.509 leaf's issuer is in the leaf's trust domain, as X509-SVID §3.2 recommends, except in V-BNDL-060 to V-BNDL-062 and V-XPATH-090.
 
-The generators derive their private keys from fixed labels, so anyone can compute them, and `x509-svid.json` and `bundle-selection.json` contain the leaf's. Never trust them outside a test.
+In the `x509-path` group, every leaf passes the checks of X509-SVID §5.2, and:
+
+- A scored case has one fault, and with only that repaired, its path passes the algorithm of RFC 5280 §6.1. V-XPATH-044, whose issuer is a workload's SVID, fails two steps for that one mistake, and so do V-XPATH-080 and V-XPATH-081, where nothing links the leaf to an authority. The note begins with the steps that fail.
+- A case has its own intermediates, by name and key, and its own authority where that differs from the group's. No certificate in the corpus may give a case a path to its authorities that its own `chain` doesn't give, so that a validator that remembers intermediates gets the same answers in any order.
+- The authority key identifier is always that of the key that should have signed the certificate. Otherwise a validator could reject a case such as V-XPATH-010 before it reaches the signature.
+
+The generators derive their private keys from fixed labels, so anyone can compute them, and `x509-svid.json`, `bundle-selection.json` and `x509-path.json` contain the leaf's. Never trust them outside a test.
 
 ## Checking locally
 

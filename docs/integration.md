@@ -2,7 +2,7 @@
 
 This guide is for writing the adapter that runs spiffe-conformance cases against a SPIFFE implementation, in any language and test framework. It applies to corpus `v0.5.0` and manifest `format_version` 1.
 
-Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line.
+Each group is one manifest, and these rules apply to each manifest on its own, with its own declared operations and report line. The `x509-path` group isn't in a tag yet.
 
 The adapter does four things: it checks the vendored manifest, decides how to treat each case, runs the cases it can, and fails CI only when results change against a list you keep. The [adapter outline](#adapter-outline) at the end puts these together.
 
@@ -77,10 +77,12 @@ The `bundle-selection` group has two, described in [The `bundle-selection` group
 | `validate_jwt_with_bundles` | a token, the validator's audience and the JWT bundles of several trust domains | none: no case expects `accept` |
 | `validate_x509_with_bundles` | a peer's certificate chain and the X.509 bundles of several trust domains | none: no case expects `accept` |
 
+The `x509-path` group has `validate_svid` again, with the same input. It is described in [The `x509-path` group](#the-x509-path-group).
+
 Case fields:
 
 - `id`: stable for the life of the case, and never reused.
-- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. In the other groups, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group), [The `jwt-svid` group](#the-jwt-svid-group) and [The `bundle-selection` group](#the-bundle-selection-group).
+- `operation` and `input`: what to run. In the `spiffe-id` group, `input` is a JSON string. Every string input is valid Unicode, and some contain non-ASCII characters, spaces, a newline or nothing at all. Pass it to the implementation as the string, or as its UTF-8 bytes if that's what the API takes. In the other groups, `input` is an object; see [The `x509-svid` group](#the-x509-svid-group), [The `jwt-svid` group](#the-jwt-svid-group), [The `bundle-selection` group](#the-bundle-selection-group) and [The `x509-path` group](#the-x509-path-group).
 - `input_bytes`: the UTF-8 length of `input`, given where the length is what the case tests. It is informative; you don't need to check it.
 - `expected`: `accept` or `reject` for a scored case, `null` for an unscored one.
 - `value`: present when `expected` is `accept`; what the operation must return.
@@ -104,7 +106,7 @@ Pass every input to the implementation unmodified. Don't trim it, normalize its 
 
 Decode the base64 and pass the bytes on as they are.
 
-The group covers the leaf certificate rules: the number of URI SANs, the SPIFFE ID's scheme and path, basic constraints, key usage and extended key usage. It has no cases about path validation, SPIFFE ID syntax or handshake behavior. Every chain is one certificate issued by the one authority, and passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. Every certificate is valid from 2020 to the end of 9999, so the adapter doesn't need to control the clock.
+The group covers the leaf certificate rules: the number of URI SANs, the SPIFFE ID's scheme and path, basic constraints, key usage and extended key usage. It has no cases about path validation, which [the `x509-path` group](#the-x509-path-group) covers, SPIFFE ID syntax or handshake behavior. Every chain is one certificate issued by the one authority, and passes the path validation algorithm of RFC 5280 §6.1 when no certificate policy is required. Every certificate is valid from 2020 to the end of 9999, so the adapter doesn't need to control the clock.
 
 Every scored case expects a rejection. The specification says what a validator must ensure, not that it must accept whatever passes, so cases with a certificate that passes every check are unscored. No case has a `value`: compare only the outcome. Run the [setup check](#check-the-setup-first) before the scored cases.
 
@@ -169,20 +171,43 @@ The rules of the [`x509-svid`](#count-only-rejections-by-the-validation) and [`j
 
 An implementation can reject a case for another reason than the trust domain, such as an unknown `kid` in V-BNDL-010. That passes the case, so a pass doesn't show how the implementation chose the bundle.
 
+## The `x509-path` group
+
+This group has the operation of [the `x509-svid` group](#the-x509-svid-group), `validate_svid`, with the same `input`, and tests another part of it: the validation of the path from the leaf to an authority, which X509-SVID §5.1 bases on RFC 5280. Here `chain` can also hold intermediates.
+
+The group covers signatures, issuer names, validity periods, issuers that may not sign certificates, path length constraints, unknown critical extensions, URI name constraints, and chains that don't lead to an authority. Every leaf passes the checks of X509-SVID §5.2. There are no cases about DNS name constraints, certificate policies, revocation, alternative paths, limits on algorithms or chain length, or handshake behavior.
+
+As in the other SVID groups, every scored case expects a rejection, no case has a `value`, and the adapter runs a [setup check](#check-the-setup-first) first. Every certificate is valid from 2020 to the end of 9999, except in V-XPATH-030 to V-XPATH-034, where one expired in February 2020 or is valid only from 9999. So the adapter doesn't need to control the clock.
+
+Don't configure support for the critical extension 1.3.6.1.4.1.32473.1: V-XPATH-060 and V-XPATH-061 assume that the validator doesn't recognize it.
+
+A validator that doesn't support URI name constraints passes V-XPATH-070 and V-XPATH-071, because it has to reject every path with a critical extension it can't process. A pass doesn't show that it evaluated the constraint.
+
+### Run each case on its own
+
+Give the implementation only the case's own `chain` and `authorities`, and carry nothing over from one case to the next: no certificates, sessions or validation results. If the implementation can also take certificates from elsewhere, such as the system's trust store or the network, turn that off.
+
+If you can't stop the implementation from remembering intermediates, you can still run the group: the cases are built so that one from another case can't change an outcome.
+
+### Rejections during path validation
+
+The rules in [Count only rejections by the validation](#count-only-rejections-by-the-validation) apply. If the implementation validates certificates during a TLS handshake, the chain validation by its TLS library, as the implementation configures it, is part of the operation, so a rejection there counts. The test peer has to send the certificates of `chain` exactly as given, in the same order and with none added or left out.
+
 ## Check the setup first
 
-An adapter or an implementation that refuses every input would pass every scored case of a group that expects only rejections. Before the scored cases of these groups, run the setup cases of each operation you declare, once each:
+An adapter or an implementation that refuses every input would pass every scored case of a group that expects only rejections. Before the scored cases of these groups, run the group's setup cases for each operation you declare, once each:
 
-| Operation | Setup cases |
-| --- | --- |
-| `validate_svid` | V-XSVID-001, the conforming leaf |
-| `validate_jwt_svid` | V-JSVID-001, the conforming token |
-| `validate_jwt_with_bundles` | V-BNDL-001 and V-BNDL-002, a token for each trust domain |
-| `validate_x509_with_bundles` | V-BNDL-050 and V-BNDL-051, a leaf for each trust domain |
+| Group | Operation | Setup cases |
+| --- | --- | --- |
+| `x509-svid` | `validate_svid` | V-XSVID-001, the conforming leaf |
+| `jwt-svid` | `validate_jwt_svid` | V-JSVID-001, the conforming token |
+| `bundle-selection` | `validate_jwt_with_bundles` | V-BNDL-001 and V-BNDL-002, a token for each trust domain |
+| `bundle-selection` | `validate_x509_with_bundles` | V-BNDL-050 and V-BNDL-051, a leaf for each trust domain |
+| `x509-path` | `validate_svid` | V-XPATH-001 and V-XPATH-002, paths with one and two intermediates |
 
-The operations of the `bundle-selection` group need both of theirs: with only one, an adapter that failed to load the other bundle would pass cases for the wrong reason. The setup cases are the only exceptions to not running unscored cases. They stay unscored, and are counted as unscored.
+Where there are two, run both. With only one, an adapter that failed to load the other bundle, or to pass on more than one intermediate, would pass cases for the wrong reason. The setup cases are the only exceptions to not running unscored cases. They stay unscored, and are counted as unscored.
 
-If any outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept a setup case. If your validator is stricter on purpose, configure it to accept the setup cases for these tests. Until it does, don't declare the operation.
+If any outcome isn't accepted, the rejections prove nothing. Fail the run as an adapter or test-infrastructure failure, without counts, as in [Report results](#report-results). It says nothing about the implementation's conformance, because the specification doesn't oblige a validator to accept a setup case. If your validator is stricter on purpose, configure it to accept the setup cases for these tests. Until it does, don't declare the operation for that group.
 
 ## Classify each case
 

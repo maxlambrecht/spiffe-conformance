@@ -36,3 +36,5 @@ jobs:
           cmp "$RUNNER_TEMP/jwt-svid.json" vectors/jwt-svid.json
           "$RUNNER_TEMP/generator/bin/python" tools/generate_bundle_selection.py "$RUNNER_TEMP/bundle-selection.json"
           cmp "$RUNNER_TEMP/bundle-selection.json" vectors/bundle-selection.json
+          "$RUNNER_TEMP/generator/bin/python" tools/generate_x509_path.py "$RUNNER_TEMP/x509-path.json"
+          cmp "$RUNNER_TEMP/x509-path.json" vectors/x509-path.json
