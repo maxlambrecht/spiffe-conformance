@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## v0.6.0
 
-- `x509-path`: Add a group of 28 cases, V-XPATH-001 to V-XPATH-090, for the operation `validate_svid`: what a validator rejects when it validates the certification path of a peer's X.509-SVID. 20 cases are scored, all expecting a rejection, for faults in signatures, names, validity, issuers that may not sign certificates, path length, critical extensions, URI name constraints and the chain itself. 8 are unscored, among them the two setup cases, because the path is valid and the text doesn't oblige a validator to accept it. The clauses quote X509-SVID at spiffe@14c9d4ff5094a8a6bd1613136bba3d4e46a799f7, which requires RFC 5280 path validation. An adapter for `x509-svid` can run this group with the same operation, after a [setup check](docs/integration.md#check-the-setup-first) with this group's own cases, and must [run each case on its own](docs/integration.md#run-each-case-on-its-own). In this group, a rejection by the TLS library's chain validation [counts](docs/integration.md#rejections-during-path-validation), so an adapter that validates during a handshake must not record it as `error`. Adapters for the other groups aren't affected.
+- `x509-path`: Add 28 cases for the validation of an X.509-SVID's certification path under RFC 5280. The 20 scored cases expect a rejection. Adapters can reuse `validate_svid`, with the new group's [setup, isolation and handshake rules](docs/integration.md#the-x509-path-group). An adapter that validates during a TLS handshake must count a rejection by the TLS library's chain validation, not record it as `error`. Existing groups are unchanged.
 
 ## v0.5.0
 
