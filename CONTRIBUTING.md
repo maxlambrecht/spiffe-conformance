@@ -82,6 +82,16 @@ python3 tools/check.py --spiffe-repo ../spiffe --since-release
 python3 tools/check.py --spiffe-repo ../spiffe --since v0.6.0
 ```
 
+## Preparing a release
+
+Before tagging, run the check with the previous release and the version you're preparing:
+
+```bash
+python3 tools/check.py --spiffe-repo ../spiffe --since v0.6.0 --release v0.7.0
+```
+
+It fails when a change needs a higher level than that version by the [versioning rules](docs/integration.md#versioning). It also lists the changes those rules don't settle, such as an added unscored case or a schema change. Decide those before tagging.
+
 ## Corrections
 
 If you think an expected outcome is wrong, open an issue with the case ID, the clause and your reasoning. A confirmed error gets the `erratum` label until a tag corrects it, and the [versioning rules](docs/integration.md#versioning) decide which kind of tag that is.

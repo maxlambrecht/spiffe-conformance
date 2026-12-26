@@ -288,11 +288,34 @@ class CheckTestCase(unittest.TestCase):
         with open(p, "w") as f:
             json.dump(s, f, indent=2)
 
+    def add_case(self, **fields):
+        case = {
+            "id": "V-TST-009",
+            "operation": "parse_id",
+            "input": "spiffe://example.org/c",
+            "expected": "accept",
+            "value": {"trust_domain": "example.org", "path": "/c"},
+            "basis": "mandatory",
+            "clauses": [clause("2.1", TD_CHAR)],
+            "rule": "another valid ID",
+        }
+        case.update(fields)
+        self.edit(lambda m: m["cases"].append(case))
+
+    def add_twin(self, cid, name="sample", **fields):
+        """Add V-TST-009, a copy of case cid with the given fields. None drops a field."""
+        twin = {**next(c for c in self.manifest(name)["cases"] if c["id"] == cid),
+                "id": "V-TST-009", **fields}
+        self.edit(lambda m: m["cases"].append(
+            {k: v for k, v in twin.items() if v is not None or k == "expected"}), name)
+
     def add_bundle_operation(self, then=None, value=None, input=None):
         """Add an operation with object inputs, its contract and an accepted case."""
         if then is None:
             then = {"properties": {
-                "input": {"type": "object"},
+                "input": {"type": "object", "minProperties": 1, "additionalProperties": False,
+                          "properties": {name: {"type": ["boolean", "number"]}
+                                         for name in ("flag", "on", "n")}},
                 "value": {"required": ["keys"], "additionalProperties": False,
                           "properties": {"keys": {"type": "string"}}},
             }}
@@ -667,6 +690,55 @@ class OperationContractTest(CheckTestCase):
                 self.add_bundle_operation(then=then)
                 self.assertFails("V-TST-010", "parse_bundle", "no contract")
 
+    def test_contract_that_checks_no_shape_fails(self):
+        value = {"required": ["keys"], "additionalProperties": False}
+        exact = {"type": "object", "required": ["n"], "additionalProperties": False}
+        forms = {
+            "descriptions only": ({"description": "A bundle."}, {"description": "Its keys."}),
+            "any input": ({"description": "A bundle."}, value),
+            "any object": ({"type": "object"}, value),
+            "no required member": ({"type": "object", "additionalProperties": False,
+                                    "properties": {"n": {"type": "integer"}}}, value),
+            "unknown members": ({**exact, "additionalProperties": True,
+                                 "properties": {"n": {"type": "integer"}}}, value),
+            "member with a description only": (
+                {**exact, "properties": {"n": {"description": "A number."}}}, value),
+            "any value": ({**exact, "properties": {"n": {"type": "integer"}}},
+                          {"description": "Its keys."}),
+        }
+        for label, (input_rule, value_rule) in forms.items():
+            with self.subTest(label):
+                self.setUp()
+                if value_rule is value:
+                    value_rule = {**value, "properties": {"keys": {"type": "string"}}}
+                self.add_bundle_operation(input={"n": 1}, then={
+                    "properties": {"input": input_rule, "value": value_rule}})
+                field = "value" if label == "any value" else "input"
+                self.assertFails("V-TST-010", "parse_bundle", f"no contract for {field}")
+
+    def test_value_rule_is_needed_without_an_accepted_case(self):
+        for rule, passes in (({"description": "Its keys."}, False), (False, True)):
+            with self.subTest(rule):
+                self.setUp()
+                self.add_bundle_operation(then={"properties": {
+                    "input": {"type": "object", "required": ["n"], "additionalProperties": False,
+                              "properties": {"n": {"type": "integer"}}},
+                    "value": rule}}, input={"n": 1})
+
+                def reject(c):
+                    del c["value"]
+                    c.update(expected="reject", error_category=["scheme"])
+                self.edit_case("V-TST-010", reject)
+                if passes:
+                    self.assertPasses()
+                else:
+                    self.assertFails("V-TST-010", "no contract for value")
+
+    def test_missing_contract_is_one_problem_per_operation(self):
+        self.add_bundle_operation(then={})
+        self.add_twin("V-TST-010", input={"n": 2})
+        self.assertEqual(self.assertFails("parse_bundle").count("no contract"), 1)
+
     def test_validate_svid_passes(self):
         self.add_svid_case()
         self.assertPasses()
@@ -847,6 +919,96 @@ class ValueConsistencyTest(CheckTestCase):
         self.edit_case("V-TST-006", lambda c: c["value"].__setitem__("trust_domain", "example.com"))
         self.assertFails("V-TST-006", "value does not match input")
 
+    def test_query_or_fragment_in_an_accepted_value_fails(self):
+        for text in ("?q", "#f"):
+            values = {
+                "V-TST-001": [("spiffe://example.org/a" + text, {"path": "/a" + text}),
+                              (f"spiffe://example.org{text}/a", {"trust_domain": "example.org" + text})],
+                "V-TST-006": [("example.org" + text, {"trust_domain": "example.org" + text})],
+            }
+            for cid, forms in values.items():
+                for inp, value in forms:
+                    with self.subTest(inp):
+                        self.setUp()
+
+                        def change(c):
+                            c["input"] = inp
+                            c["value"].update(value)
+                        self.edit_case(cid, change)
+                        self.assertFails(cid, "? or #")
+
+    def test_query_in_a_rejected_input_passes(self):
+        self.edit_case("V-TST-003", lambda c: c.__setitem__("input", "spiffe://example.org/a?q"))
+        self.assertPasses()
+
+
+class ContradictionTest(CheckTestCase):
+    """Live cases of a group with the same operation and input."""
+
+    def test_opposite_outcomes_fail(self):
+        self.add_twin("V-TST-001", expected="reject", value=None, error_category=["scheme"])
+        self.assertFails("V-TST-009: contradicts V-TST-001")
+
+    def test_different_values_fail(self):
+        self.add_bundle_operation()
+        self.add_twin("V-TST-010", value={"keys": "b"})
+        self.assertFails("V-TST-009: contradicts V-TST-010")
+
+    def test_key_order_does_not_hide_a_contradiction(self):
+        self.add_bundle_operation()
+        self.add_twin("V-TST-010", input={"n": 1, "flag": False}, value={"keys": "b"})
+        self.assertFails("V-TST-009: contradicts V-TST-010")
+
+    def test_unscored_case_does_not_hide_a_contradiction(self):
+        self.add_twin("V-TST-001", expected="reject", value=None, error_category=["scheme"])
+
+        def insert(m):
+            first = {**m["cases"][0], "id": "V-TST-000", "expected": None, "ambiguity": "unclear"}
+            del first["value"]
+            m["cases"].insert(0, first)
+        self.edit(insert)
+        self.assertFails("V-TST-009: contradicts V-TST-001")
+
+    def test_different_json_inputs_pass(self):
+        for changed in ({"flag": 0, "n": 1}, {"flag": False, "n": 1.0}):
+            with self.subTest(changed):
+                self.setUp()
+                self.add_bundle_operation()
+                self.add_twin("V-TST-010", input=changed, value={"keys": "b"})
+                self.assertNotIn("V-TST-009", self.assertPasses())
+
+    def test_array_order_makes_a_different_input(self):
+        self.add_svid_case(chain=[b64(b"one"), b64(b"two")])
+        self.add_twin("V-TST-020", input={
+            **self.manifest()["cases"][-1]["input"], "chain": [b64(b"two"), b64(b"one")]})
+        self.assertNotIn("V-TST-009", self.assertPasses())
+
+    def test_retired_twin_passes(self):
+        self.add_twin("V-TST-001", expected="reject", value=None, error_category=["scheme"],
+                      retired="wrong outcome")
+        self.assertNotIn("V-TST-009", self.assertPasses())
+
+    def test_same_input_in_another_operation_passes(self):
+        # V-TST-006 accepts the same string as a trust domain.
+        self.add_twin("V-TST-003", input="example.org")
+        self.assertNotIn("V-TST-009", self.assertPasses())
+
+    def test_same_input_in_another_group_passes(self):
+        other = sample_manifest("other", "V-OTH")
+        other["cases"][0].update(expected="reject", error_category=["scheme"])
+        del other["cases"][0]["value"]
+        self.write_manifest("other", other)
+        self.assertNotIn("V-TST-001", self.assertPasses())
+
+    def test_same_expectation_passes_with_a_warning(self):
+        self.add_twin("V-TST-001")
+        self.assertIn("warning: vectors/sample.json: V-TST-009: same operation and input "
+                      "as V-TST-001", self.assertPasses())
+
+    def test_unscored_twin_passes_with_a_warning(self):
+        self.add_twin("V-TST-001", expected=None, value=None, ambiguity="unclear")
+        self.assertIn("warning: vectors/sample.json: V-TST-009", self.assertPasses())
+
 
 class ClauseTest(CheckTestCase):
 
@@ -1008,20 +1170,6 @@ class SinceTest(CheckTestCase):
 
     def since_fails(self, *expected):
         return self.assertFails(*expected, args=["--since", "v1.0.0"])
-
-    def add_case(self, **fields):
-        case = {
-            "id": "V-TST-009",
-            "operation": "parse_id",
-            "input": "spiffe://example.org/c",
-            "expected": "accept",
-            "value": {"trust_domain": "example.org", "path": "/c"},
-            "basis": "mandatory",
-            "clauses": [clause("2.1", TD_CHAR)],
-            "rule": "another valid ID",
-        }
-        case.update(fields)
-        self.edit(lambda m: m["cases"].append(case))
 
     # Failing changes
 
@@ -1193,6 +1341,160 @@ class SinceTest(CheckTestCase):
     def test_wording_change_is_not_reported(self):
         self.edit_case("V-TST-001", lambda c: c.__setitem__("rule", "reworded"))
         self.assertIn("No changes since v1.0.0", self.since())
+
+
+class ReleaseTest(CheckTestCase):
+    """--release compares the changes since a tag with the versioning table."""
+
+    PATCH, MINOR, MAJOR = "v1.0.1", "v1.1.0", "v2.0.0"
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "init", "--quiet", "-b", "main")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "--quiet", "-m", "corpus")
+        git(self.root, "tag", "v1.0.0")
+
+    def release(self, version, since="v1.0.0"):
+        return ["--since", since, "--release", version]
+
+    def assertNeeds(self, level, *expected):
+        """Check that the changes pass at this version and fail one level below it."""
+        lower = {self.MINOR: self.PATCH, self.MAJOR: self.MINOR}.get(level)
+        if lower:
+            self.assertFails(*expected, f"but {lower} is a", args=self.release(lower))
+        self.assertPasses(*self.release(level))
+
+    def unscored(self, c):
+        for key in ("value", "error_category"):
+            c.pop(key, None)
+        c.update(expected=None, ambiguity="unclear")
+
+    def test_no_manifest_change_fits_a_patch(self):
+        self.assertNeeds(self.PATCH)
+
+    def test_informative_changes_fit_a_patch(self):
+        def change(c):
+            c.update(rule="reworded", note="more context", error_category=["path_trailing_slash"],
+                     clauses=[clause("2.2", TRAILING)])
+        self.edit_case("V-TST-003", change)
+        self.edit(lambda m: m["error_categories"].pop("scheme"))
+        self.assertNeeds(self.PATCH)
+
+    def test_spec_pin_move_fits_a_patch(self):
+        self.edit(lambda m: m["spec"].update(commit=COMMIT_2, document_blob=BLOB_2))
+        self.assertNeeds(self.PATCH)
+
+    def test_added_scored_case_needs_a_minor(self):
+        self.add_case()
+        self.assertNeeds(self.MINOR, "V-TST-009: added (scored) needs a MINOR")
+
+    def test_new_manifest_needs_a_minor(self):
+        self.write_manifest("other", sample_manifest("other", "V-OTH"))
+        self.assertNeeds(self.MINOR, "V-OTH-001: added (scored) needs a MINOR")
+
+    def test_newly_scored_case_needs_a_minor(self):
+        def change(c):
+            del c["ambiguity"]
+            c.update(expected="reject", error_category=["path_trailing_slash"])
+        self.edit_case("V-TST-005", change)
+        self.assertNeeds(self.MINOR, "V-TST-005: now scored needs a MINOR")
+
+    def test_retired_scored_case_needs_a_major(self):
+        self.edit_case("V-TST-001", lambda c: c.__setitem__("retired", "superseded"))
+        self.assertNeeds(self.MAJOR, "V-TST-001: retired needs a MAJOR")
+
+    def test_changed_expectation_needs_a_major(self):
+        def reject(c):
+            del c["value"]
+            c.update(expected="reject", error_category=["trust_domain_char"])
+        for label, change in (("reject", reject), ("null", self.unscored)):
+            with self.subTest(label):
+                self.setUp()
+                self.edit_case("V-TST-006", change)
+                self.assertNeeds(self.MAJOR, "V-TST-006: expected and value changed needs a MAJOR")
+
+    def test_changed_value_needs_a_major(self):
+        self.add_bundle_operation()
+        git(self.root, "commit", "--quiet", "-am", "bundle")
+        git(self.root, "tag", "--force", "v1.0.0")
+        self.edit_case("V-TST-010", lambda c: c.__setitem__("value", {"keys": "b"}))
+        self.assertNeeds(self.MAJOR, "V-TST-010: value changed needs a MAJOR")
+
+    def test_changed_basis_of_a_scored_case_needs_a_major(self):
+        self.edit_case("V-TST-001", lambda c: c.__setitem__("basis", "optional"))
+        self.assertNeeds(self.MAJOR, "V-TST-001: basis changed needs a MAJOR")
+
+    def test_format_version_change_needs_a_major(self):
+        self.edit_schema(lambda s: s["properties"].__setitem__("format_version", {"enum": [1, 2]}))
+        self.edit(lambda m: m.__setitem__("format_version", 2))
+        self.assertNeeds(self.MAJOR, "vectors/sample.json: format_version changed needs a MAJOR")
+
+    def test_first_major_after_v0(self):
+        git(self.root, "tag", "v0.6.0")
+        self.edit_case("V-TST-001", lambda c: c.__setitem__("retired", "superseded"))
+        self.assertFails("needs a MAJOR", args=self.release("v0.7.0", "v0.6.0"))
+        # The repository's v1.0.0 is the release being prepared here.
+        self.assertPasses(*self.release("v1.0.0", "v0.6.0"))
+
+    def test_retired_case_that_changes_again_fits_a_patch(self):
+        self.edit_case("V-TST-008", lambda c: c.__setitem__("basis", "optional"))
+        self.assertNeeds(self.PATCH)
+
+    def test_changes_the_table_does_not_settle_are_listed(self):
+        def add_unscored():
+            self.add_case()
+            self.edit_case("V-TST-009", self.unscored)
+        forms = {
+            "vectors/sample.json: V-TST-009: added (unscored)": add_unscored,
+            "vectors/sample.json: V-TST-005: retired (unscored)": lambda: self.edit_case(
+                "V-TST-005", lambda c: c.__setitem__("retired", "superseded")),
+            "vectors/sample.json: V-TST-005: basis changed (unscored)": lambda: self.edit_case(
+                "V-TST-005", lambda c: c.__setitem__("basis", "optional")),
+            "schema/vectors.schema.json: changed": lambda: self.edit_schema(
+                lambda s: s.__setitem__("title", "Reworded")),
+        }
+        for line, change in forms.items():
+            with self.subTest(line):
+                self.setUp()
+                change()
+                for version in (self.PATCH, self.MINOR):
+                    out = self.assertPasses(*self.release(version))
+                    self.assertIn(f"doesn't settle whether {version} is enough", out)
+                    self.assertIn(f"  {line}\n", out)
+                # No version could be too low.
+                self.assertNotIn("doesn't settle", self.assertPasses(*self.release(self.MAJOR)))
+
+    def test_without_release_the_comparison_stays_a_report(self):
+        self.edit_case("V-TST-001", lambda c: c.__setitem__("retired", "superseded"))
+        out = self.assertPasses("--since", "v1.0.0")
+        self.assertIn("V-TST-001: retired", out)
+        self.assertNotIn("MAJOR", out)
+
+    def test_with_since_release(self):
+        self.add_case()
+        git(self.root, "commit", "--quiet", "-am", "case")
+        self.assertFails("needs a MINOR", args=["--since-release", "--release", self.PATCH])
+        self.assertPasses("--since-release", "--release", self.MINOR)
+
+    def test_usage_errors(self):
+        git(self.root, "tag", "v1.1.0")
+        git(self.root, "tag", "preview")
+        forms = {
+            "no comparison": (["--release", self.PATCH], "needs the previous release"),
+            "no previous release": (["--since-release", "--release", self.PATCH],
+                                    "needs the previous release"),
+            "since isn't a release": (self.release(self.PATCH, "preview"),
+                                      "needs the previous release"),
+            "not a version": (self.release("1.0.1"), "is not a vMAJOR.MINOR.PATCH version"),
+            "same version": (self.release("v1.0.0"), "is not after v1.0.0"),
+            "older version": (self.release("v0.9.0"), "is not after v1.0.0"),
+            # Compared with v1.0.0 it would pass as a MINOR, but it is a PATCH.
+            "skips a release": (self.release("v1.1.1"), "comes after v1.1.0"),
+        }
+        for label, (args, message) in forms.items():
+            with self.subTest(label):
+                self.assertFails(message, args=args, code=2)
 
 
 class PreviousReleaseTest(unittest.TestCase):
