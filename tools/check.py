@@ -1,7 +1,8 @@
 """Check the vector manifests before they are published.
 
 Usage:
-    python3 tools/check.py --spiffe-repo PATH [--since TAG | --since-release]
+    python3 tools/check.py --spiffe-repo PATH
+                           [--since TAG | --since-release] [--release VERSION]
 
 PATH is a git clone of https://github.com/spiffe/spiffe that contains each
 manifest's pinned commit. The check needs git and jsonschema, and always
@@ -12,9 +13,11 @@ covers the whole corpus of the repository this file is in:
 - each vectors/*.json manifest is ASCII JSON without duplicate keys, and is
   valid against schema/vectors.schema.json, which must itself be a valid
   JSON Schema;
-- every operation a manifest uses has a contract in the schema that
-  constrains its input and value, and every accepted case's value agrees
-  with its input;
+- every operation a manifest uses has a contract in the schema that fixes the
+  shape of its input and value, and every accepted case's value agrees with
+  its input;
+- live cases of a group with the same operation and input don't expect
+  different outcomes or values. Other such cases only get a warning;
 - the pinned document exists at the pinned commit with the pinned blob, and
   every quoted clause appears verbatim, up to whitespace, in the cited
   section's own text, not in one of its subsections;
@@ -33,6 +36,10 @@ format_version.
 with the highest vMAJOR.MINOR.PATCH tag reachable from HEAD's first parent, so
 a tag push compares with the release before it. Without such a tag, it checks
 without a comparison and says so.
+
+--release VERSION, with either of them, also fails when a change needs a higher
+level than VERSION by the table in docs/integration.md#versioning. Changes that
+the table doesn't settle are listed without failing, for a maintainer to decide.
 
 Prints one line per problem, for every manifest, then exits with 1 if there
 were problems, 2 on a usage error and 0 otherwise.
@@ -57,6 +64,8 @@ except ImportError:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = "schema/vectors.schema.json"
 SUMS = "vectors/SHA256SUMS"
+PATCH, MINOR, MAJOR = range(3)
+LEVELS = ("PATCH", "MINOR", "MAJOR")
 # Lines as `sha256sum` writes them in text mode. A `*` before the name marks
 # binary mode, which `sha256sum -c` accepts but this file doesn't use.
 SUMS_LINE = re.compile(r"([0-9a-f]{64})  ([^\s*/][^\s/]*)")
@@ -227,26 +236,35 @@ def schema_messages(validator, doc):
         yield e.absolute_path, message
 
 
-def member(obj, *keys):
-    """Follow keys through nested objects; {} where one is missing."""
-    for key in keys:
-        obj = obj.get(key, {}) if isinstance(obj, dict) else {}
-    return obj
+def contract_gap(validator, case):
+    """Say which wrong shape the contract of a valid case's operation lets
+    through, or return None.
 
-
-def contract_operations(schema):
-    """Operations with a contract: a case rule for that operation that
-    constrains both input and value."""
-    ops = set()
-    rules = member(schema, "$defs", "case", "allOf")
-    for rule in rules if isinstance(rules, list) else []:
-        const = member(rule, "if", "properties", "operation", "const")
-        then = member(rule, "then", "properties")
-        # An empty or true rule constrains nothing.
-        if isinstance(const, str) and all(then.get(k) not in (None, {}, True)
-                                          for k in ("input", "value")):
-            ops.add(const)
-    return ops
+    The case is the valid shape. The wrong ones differ from it in a way that
+    every contract has to reject, so a rule that only describes a field fails.
+    """
+    inp, value = case["input"], case.get("value", {})
+    unknown = {"unknown member": "x"}
+    if isinstance(inp, str):
+        inputs = {"an object": {}}
+    else:
+        inputs = {"a string": "", "an unknown member": {**inp, **unknown}}
+        if inp:
+            inputs["an empty object"] = {}
+        for key in inp:
+            inputs[f"null as {key}"] = {**inp, key: None}
+    for label, wrong in inputs.items():
+        if validator.is_valid({**case, "input": wrong}):
+            return f"input in {SCHEMA}, which allows {label}"
+    # Without an accepted case, this only finds out whether there is a rule.
+    accepted = {k: v for k, v in case.items() if k not in ("error_category", "ambiguity")}
+    values = {"an unknown member": {**value, **unknown}}
+    if value:
+        values["an empty object"] = {}
+    for label, wrong in values.items():
+        if validator.is_valid({**accepted, "expected": "accept", "value": wrong}):
+            return f"value in {SCHEMA}, which allows {label}"
+    return None
 
 
 def load_schema(root, report):
@@ -341,6 +359,8 @@ def value_problem(case):
     case quotes, not from code here.
     """
     op, inp, value = case["operation"], case["input"], case["value"]
+    if op in ("parse_id", "parse_trust_domain") and re.search("[?#]", "".join(value.values())):
+        return "value contains ? or #, which start a URI's query and fragment"
     if op == "parse_id":
         # No character outside ASCII lowercases to a letter of "spiffe", so
         # look-alikes such as U+017F LATIN SMALL LETTER LONG S don't match.
@@ -354,6 +374,29 @@ def value_problem(case):
         if value["trust_domain"] != inp:
             return "value does not match input: trust_domain must equal the input"
     return None
+
+
+def check_twins(rel, cases, report):
+    """Fail when two scored live cases with the same operation and input expect
+    different results, and warn about any other live cases that share both."""
+    first = {}
+    for c in cases:
+        if "retired" in c:
+            continue
+        where = f"{rel}: {c['id']}"
+        key = c["operation"], canonical(c["input"])
+        twin = first.setdefault(key, c)
+        if twin is c:
+            continue
+        if scored(twin) and scored(c) and not all(same(twin.get(k), c.get(k))
+                                                  for k in ("expected", "value")):
+            report(where, f"contradicts {twin['id']}, which has the same operation and "
+                          "input but expects another outcome or value")
+        else:
+            print(one_line(f"warning: {where}: same operation and input as {twin['id']}"))
+        if not scored(twin):
+            # Compare later cases with a scored one.
+            first[key] = c
 
 
 def check_manifest(rel, m, schema, spec, seen, report):
@@ -370,7 +413,11 @@ def check_manifest(rel, m, schema, spec, seen, report):
     if m["group"] != group:
         report(rel, f"group is {m['group']!r}; it must equal the file name, {group!r}")
 
-    contracts = contract_operations(schema)
+    check_twins(rel, m["cases"], report)
+
+    case_validator = jsonschema.Draft202012Validator(
+        {"$ref": "#/$defs/case", "$defs": schema.get("$defs", {})})
+    no_contract = set()
     used_ops, used_cats = set(), set()
     for c in m["cases"]:
         where = f"{rel}: {c['id']}"
@@ -382,9 +429,10 @@ def check_manifest(rel, m, schema, spec, seen, report):
         used_ops.add(op)
         if op not in m["operations"]:
             report(where, f"operation {op} is not defined in operations")
-        if op not in contracts:
-            report(where, f"operation {op} has no contract in {SCHEMA}; add a rule "
-                          "for it that constrains input and value, in the same change")
+        if op not in no_contract and (gap := contract_gap(case_validator, c)):
+            no_contract.add(op)
+            report(where, f"operation {op} has no contract for {gap}; add a rule for it "
+                          "that fixes the shape of input and value, in the same change")
         for cat in c.get("error_category", []):
             used_cats.add(cat)
             if cat not in m["error_categories"]:
@@ -395,7 +443,7 @@ def check_manifest(rel, m, schema, spec, seen, report):
             elif len(c["input"].encode("utf-8")) != c["input_bytes"]:
                 report(where, f"input_bytes is {c['input_bytes']}, but the input "
                               f"is {len(c['input'].encode('utf-8'))} bytes in UTF-8")
-        if c["expected"] == "accept" and op in contracts:
+        if c["expected"] == "accept" and op not in no_contract:
             problem = value_problem(c)
             if problem:
                 report(where, problem)
@@ -489,13 +537,17 @@ def show(value):
     return "null" if value is None else str(value)
 
 
-def same(a, b):
-    """Equal as JSON text, ignoring key order.
+def canonical(value):
+    """JSON text that is equal for equal values, ignoring key order.
 
     false and 0 differ, and so do 1 and 1.0: inputs are fixed test data, and
     a typed consumer can read 1 and 1.0 differently.
     """
-    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    return json.dumps(value, sort_keys=True)
+
+
+def same(a, b):
+    return canonical(a) == canonical(b)
 
 
 def spec_of(m):
@@ -546,7 +598,52 @@ def compare(rel, tag, old, new, report, changes):
             changes.append(f"{rel}: {cid}: added ({kind}{', retired' if 'retired' in b else ''})")
 
 
-def check_since(root, tag, current, report):
+def level_needs(rel, old, new):
+    """Yield (level, change) by the table in docs/integration.md#versioning.
+
+    The level is None where the table doesn't settle it. Changes that preserve
+    scoring fit any level and aren't listed.
+    """
+    if old and not same(old.get("format_version"), new.get("format_version")):
+        yield MAJOR, f"{rel}: format_version changed"
+    old_cases = cases_by_id(old)
+    for cid, b in cases_by_id(new).items():
+        where = f"{rel}: {cid}"
+        a = old_cases.get(cid)
+        if a is None:
+            if "retired" not in b:
+                yield (MINOR, f"{where}: added (scored)") if scored(b) else \
+                      (None, f"{where}: added (unscored)")
+        elif "retired" in a:
+            continue  # adapters don't run it
+        elif not scored(a) and scored(b) and "retired" not in b:
+            yield MINOR, f"{where}: now scored"
+        else:
+            changed = [k for k in ("expected", "value", "basis") if not same(a.get(k), b.get(k))]
+            what = "retired" if "retired" in b else \
+                changed and f"{' and '.join(changed)} changed"
+            if what:
+                yield (MAJOR, f"{where}: {what}") if scored(a) else \
+                      (None, f"{where}: {what} (unscored)")
+
+
+def check_level(tag, release, needs, report):
+    """Fail on the changes that need a higher level than release has after tag."""
+    a, b = version(tag), version(release)
+    level = MAJOR if b[0] > a[0] else MINOR if b[1] > a[1] else PATCH
+    for need, change in needs:
+        if need is not None and need > level:
+            report("--release", f"{change} needs a {LEVELS[need]}, "
+                                f"but {release} is a {LEVELS[level]} after {tag}")
+    unsettled = [change for need, change in needs if need is None]
+    if unsettled and level < MAJOR:
+        print(f"The versioning table doesn't settle whether {release} is enough for these; "
+              "decide before tagging:")
+        for change in unsettled:
+            print(f"  {one_line(change)}")
+
+
+def check_since(root, tag, current, report, release=None):
     """Compare current manifests (rel -> parsed or None) with those at tag."""
     ok, listing = git(root, "ls-tree", "--name-only", tag, "--", "vectors/")
     if not ok:
@@ -554,7 +651,7 @@ def check_since(root, tag, current, report):
         return
     published = sorted(p for p in listing.decode().splitlines()
                        if p.endswith(".json") and p.count("/") == 1)
-    changes = []
+    changes, needs = [], []
     failures = report.count
     for rel in published:
         if rel not in current:
@@ -575,10 +672,12 @@ def check_since(root, tag, current, report):
             report("--since", f"{rel} at {tag} is not a JSON object")
             continue
         compare(rel, tag, old, current[rel], report, changes)
+        needs += level_needs(rel, old, current[rel])
     for rel, m in current.items():
         if rel not in published and isinstance(m, dict):
             changes.append(f"{rel}: new manifest")
             compare(rel, tag, {}, m, report, changes)
+            needs += level_needs(rel, {}, m)
     if changes:
         print(f"Changes since {tag}:")
         for line in changes:
@@ -586,6 +685,35 @@ def check_since(root, tag, current, report):
     else:
         other = "other " if report.count > failures else ""
         print(f"No {other}changes since {tag} to cases, spec pins or format_version.")
+    if release:
+        # Whether a schema change breaks the format is for a person to say.
+        if not git(root, "diff", "--quiet", tag, "--", SCHEMA)[0]:
+            needs.append((None, f"{SCHEMA}: changed"))
+        check_level(tag, release, needs, report)
+
+
+def version(tag):
+    """The numbers of a vMAJOR.MINOR.PATCH tag, or None."""
+    m = RELEASE.fullmatch(tag)
+    return tuple(map(int, m.groups())) if m else None
+
+
+def release_problem(root, tag, release):
+    """Say why release can't be compared with tag, or return None."""
+    if version(release) is None:
+        return "is not a vMAJOR.MINOR.PATCH version"
+    if tag is None or version(tag) is None:
+        return "needs the previous release to compare with; name its tag with --since"
+    if version(release) <= version(tag):
+        return f"is not after {tag}"
+    ok, tags = git(root, "tag", "--list")
+    if not ok:
+        return f"cannot be checked: cannot list the tags in {root}"
+    between = [t for t in tags.decode().split()
+               if version(t) and version(tag) < version(t) < version(release)]
+    if between:
+        return f"comes after {max(between, key=version)}; compare with that, not with {tag}"
+    return None
 
 
 def previous_release(root):
@@ -601,9 +729,7 @@ def previous_release(root):
     ok, tags = git(root, "tag", "--list", "--merged", "HEAD^")
     if not ok:
         raise LookupError(f"cannot list the tags reachable from HEAD^ in {root}")
-    releases = [(tuple(map(int, m.groups())), tag) for tag in tags.decode().split()
-                if (m := RELEASE.fullmatch(tag))]
-    return max(releases)[1] if releases else None
+    return max(filter(version, tags.decode().split()), key=version, default=None)
 
 
 def main(argv=None):
@@ -617,6 +743,9 @@ def main(argv=None):
                        help="also compare the manifests with those at TAG")
     since.add_argument("--since-release", action="store_true",
                        help="compare with the previous vMAJOR.MINOR.PATCH release, as CI does")
+    ap.add_argument("--release", metavar="VERSION",
+                    help="with a comparison, also fail when the changes need a higher level "
+                         "than VERSION, such as v1.2.3")
     # Lets the tests check a corpus in a temporary directory.
     ap.add_argument("--root", default=ROOT, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -639,6 +768,10 @@ def main(argv=None):
                                      f"{tag}^{{commit}}")[0]:
         ap.error(f"--since {tag} is not a tag or commit in {root}; "
                  "fetch the tags or check the name")
+    if args.release is not None:
+        problem = release_problem(root, tag, args.release)
+        if problem:
+            ap.error(f"--release {args.release} {problem}")
 
     report = Report()
     names = sorted(os.path.basename(p)
@@ -671,7 +804,7 @@ def main(argv=None):
             print(f"{rel}: ok ({len(m['cases'])} cases)")
 
     if tag is not None:
-        check_since(root, tag, current, report)
+        check_since(root, tag, current, report, args.release)
 
     if report.count:
         print(f"FAIL: {report.count} problem{'s' if report.count != 1 else ''}")
